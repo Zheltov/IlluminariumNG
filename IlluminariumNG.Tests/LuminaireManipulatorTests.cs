@@ -35,7 +35,10 @@ public class LuminaireManipulatorTests
                     await Task.Delay(5, timeout.Token);
 
                 window.Select(0);
-                var orbit = window.GetVisualDescendants().OfType<SceneView>().Last();
+                var viewport = ((Grid)window.Content!).Children.OfType<TabControl>().Single();
+                viewport.SelectedIndex = 1;
+                window.UpdateLayout();
+                var orbit = viewport.GetVisualDescendants().OfType<SceneView>().Single();
                 var heightField = window.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "LuminaireHeight");
                 var rollField = window.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "LuminaireRoll");
                 var menu = ((Grid)window.Content!).Children.OfType<Menu>().Single();
@@ -96,6 +99,20 @@ public class LuminaireManipulatorTests
                 Assert.That(double.Parse(rollField.Text!), Is.Zero);
 
                 start = Handle(LuminaireHandle.Roll);
+                rolled = start + orbit.HandleMotion(original, LuminaireHandle.Roll) * 30;
+                window.MouseDown(start, MouseButton.Left);
+                window.MouseMove(rolled, RawInputModifiers.LeftMouseButton);
+                Assert.That(double.Parse(rollField.Text!), Is.EqualTo(30).Within(2));
+                viewport.SelectedIndex = 0;
+                window.UpdateLayout();
+                window.MouseUp(rolled, MouseButton.Left);
+                Assert.That(window.Lights[0], Is.SameAs(original));
+                Assert.That(double.Parse(rollField.Text!), Is.Zero);
+                viewport.SelectedIndex = 1;
+                window.UpdateLayout();
+
+
+                start = Handle(LuminaireHandle.Roll);
                 window.MouseDown(start, MouseButton.Left);
                 window.MouseMove(rolled, RawInputModifiers.LeftMouseButton);
                 orbit.StopInteraction();
@@ -153,7 +170,7 @@ public class LuminaireManipulatorTests
                 while (!((Control)window.Content!).IsEnabled)
                     await Task.Delay(5, timeout.Token);
 
-                var plan = window.GetVisualDescendants().OfType<SceneView>().First();
+                var viewport = ((Grid)window.Content!).Children.OfType<TabControl>().Single();
                 var place = window.GetVisualDescendants().OfType<Button>()
                     .Single(button => Equals(button.Content, "Разместить на плане"));
                 var apply = window.GetVisualDescendants().OfType<Button>()
@@ -167,8 +184,12 @@ public class LuminaireManipulatorTests
                 var initialCount = window.Lights.Count;
                 for (var index = 0; index < 2; index++)
                 {
-                    var point = plan.TranslatePoint(plan.Marker(window.Lights[index]), window)!.Value;
+                    viewport.SelectedIndex = 1;
                     place.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    Assert.That(viewport.SelectedIndex, Is.Zero);
+                    window.UpdateLayout();
+                    var plan = viewport.GetVisualDescendants().OfType<SceneView>().Single();
+                    var point = plan.TranslatePoint(plan.Marker(window.Lights[index]), window)!.Value;
                     window.MouseDown(point, MouseButton.Left);
                     window.MouseUp(point, MouseButton.Left);
                     Assert.That(window.Selected, Is.EqualTo(initialCount + index));
@@ -214,7 +235,7 @@ public class LuminaireManipulatorTests
         }, timeout.Token);
     }
 
-    private sealed class EmptyCatalog : ILuminaireCatalogStore
+    internal sealed class EmptyCatalog : ILuminaireCatalogStore
     {
         public IReadOnlyList<CatalogModel> Load() => [];
         public void Add(CatalogModel model) => throw new NotSupportedException();

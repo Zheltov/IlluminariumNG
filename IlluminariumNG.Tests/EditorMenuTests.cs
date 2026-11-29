@@ -45,7 +45,7 @@ public class EditorMenuTests
                 Assert.That(undo.IsEnabled, Is.False);
                 Assert.That(layout.RowDefinitions[2].Height.IsStar, Is.True);
                 Assert.That(layout.Children.Single(child => Grid.GetRow(child) == 2)
-                    .GetVisualDescendants().OfType<SceneView>().Count(), Is.EqualTo(2));
+                    .GetVisualDescendants().OfType<SceneView>().Count(), Is.EqualTo(1));
 
                 var add = window.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Добавить"));
                 var input = window.GetVisualDescendants().OfType<TextBox>().First();

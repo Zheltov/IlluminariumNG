@@ -59,7 +59,7 @@ internal sealed partial class EditorWindow
             if (_catalog.Selected is not { } model)
                 return;
 
-            _orbit.StopInteraction();
+            _viewport.SelectedIndex = 0;
             _plan.BeginLightPlacement(model);
             _status.Text = $"Укажите точку на плане для модели «{model.Name}».";
         };

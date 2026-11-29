@@ -43,6 +43,8 @@ internal sealed partial class EditorWindow : Window
 
     private readonly IProjectFile _projectFile;
 
+    private readonly TabControl _viewport;
+
     public EditorWindow(IProjectFile projectFile, LuminaireCatalogViewModel catalog)
     {
         _projectFile = projectFile;
@@ -56,22 +58,43 @@ internal sealed partial class EditorWindow : Window
 
         _plan = new SceneView(this, false);
         _orbit = new SceneView(this, true);
-        var views = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
-        var plan = ViewPanel("План помещения", "Перетащите светильник или выберите инструмент редактора", _plan);
-        var orbit = ViewPanel("3D-вид", "Фон — камера · ручки В — высота, А — азимут, Н — наклон, К — крен", _orbit);
-        Grid.SetColumn(orbit, 1);
-        views.Children.Add(plan);
-        views.Children.Add(orbit);
+        _viewport = new TabControl
+        {
+            Items =
+            {
+                new TabItem
+                {
+                    Header = "Вид сверху",
+                    Content = ViewPanel("Перетащите светильник или выберите инструмент редактора", _plan)
+                },
+                new TabItem
+                {
+                    Header = "3D",
+                    Content = ViewPanel("Фон — камера · ручки В — высота, А — азимут, Н — наклон, К — крен", _orbit)
+                }
+            },
+            SelectedIndex = 0
+        };
+        _viewport.SelectionChanged += (_, args) =>
+        {
+            if (args.Source != _viewport)
+                return;
+
+            var previous = _viewport.SelectedIndex == 0 ? _orbit : _plan;
+            previous.StopInteraction();
+        };
 
         var draw = new Button { Content = "Новый контур" };
         draw.Click += (_, _) =>
         {
+            _viewport.SelectedIndex = 0;
             _plan.BeginOutline(true);
             _status.Text = "Поставьте вершины на плане. Нажмите первую вершину или «Замкнуть».";
         };
         var edit = new Button { Content = "Править вершины" };
         edit.Click += (_, _) =>
         {
+            _viewport.SelectedIndex = 0;
             _plan.BeginOutline(false);
             _status.Text = "Перетащите вершину. Двойной щелчок по стене добавляет вершину, правый щелчок по вершине удаляет её.";
         };
@@ -136,11 +159,11 @@ internal sealed partial class EditorWindow : Window
             Margin = new Thickness(16, 6, 16, 12)
         };
         Grid.SetRow(header, 1);
-        Grid.SetRow(views, 2);
+        Grid.SetRow(_viewport, 2);
         Grid.SetRow(footer, 3);
         layout.Children.Add(menu);
         layout.Children.Add(header);
-        layout.Children.Add(views);
+        layout.Children.Add(_viewport);
         layout.Children.Add(footer);
         Content = layout;
         AddHandler(KeyDownEvent, UndoKeyDown, RoutingStrategies.Tunnel);
@@ -314,11 +337,10 @@ internal sealed partial class EditorWindow : Window
         _orbit.InvalidateVisual();
     }
 
-    private static Border ViewPanel(string title, string hint, SceneView view)
+    private static Border ViewPanel(string hint, SceneView view)
     {
-        var heading = new StackPanel { Margin = new Thickness(14, 10), Spacing = 4 };
-        heading.Children.Add(Label(title, 16, Brushes.White, FontWeight.SemiBold));
-        heading.Children.Add(Label(hint, 12, Muted));
+        var heading = Label(hint, 12, Muted);
+        heading.Margin = new Thickness(14, 8);
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
         Grid.SetRow(view, 1);
         layout.Children.Add(heading);
