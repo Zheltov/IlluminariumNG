@@ -15,9 +15,9 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
     private static readonly IBrush Wall = Brush.Parse("#233646");
     private static readonly IBrush Accent = Brush.Parse("#72E5CB");
     private static readonly IBrush White = Brush.Parse("#E6F1F5");
-    private static readonly Pen Edge = new(Brush.Parse("#567385"), 1);
-    private static readonly Pen GridLine = new(Brush.Parse("#364B5B"), 1);
-    private static readonly Pen Stem = new(Brush.Parse("#8BAABB"), 1, DashStyle.Dash);
+    private readonly Pen _edge = new(Brush.Parse("#567385"), 1);
+    private readonly Pen _gridLine = new(Brush.Parse("#364B5B"), 1);
+    private readonly Pen _stem = new(Brush.Parse("#8BAABB"), 1, DashStyle.Dash);
     private static readonly IBrush[] Heat =
     [
         Brush.Parse("#303F79"), Brush.Parse("#325B91"), Brush.Parse("#317A9B"),
@@ -49,7 +49,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         }
 
         var floor = Shape(corners.Select(p => Project(p.X, p.Y)).ToArray());
-        context.DrawGeometry(Floor, Edge, floor);
+        context.DrawGeometry(Floor, _edge, floor);
         using (context.PushGeometryClip(floor))
         {
             var step = !orbitView && editor.SnapGrid && Scale * PlanSnap.GridStep >= 8 ? PlanSnap.GridStep : 1;
@@ -58,12 +58,12 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
             for (var i = 0; i < 200 && firstX + i * step < room.MinX + room.Width; i++)
             {
                 var x = firstX + i * step;
-                context.DrawLine(GridLine, Project(x, room.MinY), Project(x, room.MinY + room.Depth));
+                context.DrawLine(_gridLine, Project(x, room.MinY), Project(x, room.MinY + room.Depth));
             }
             for (var i = 0; i < 200 && firstY + i * step < room.MinY + room.Depth; i++)
             {
                 var y = firstY + i * step;
-                context.DrawLine(GridLine, Project(room.MinX, y), Project(room.MinX + room.Width, y));
+                context.DrawLine(_gridLine, Project(room.MinX, y), Project(room.MinX + room.Width, y));
             }
         }
 
@@ -99,7 +99,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
             var center = Marker(light);
             if (orbitView)
             {
-                context.DrawLine(Stem, center, Project(light.Position.X, light.Position.Y, 0));
+                context.DrawLine(_stem, center, Project(light.Position.X, light.Position.Y, 0));
                 DrawLightDirection(context, light, active);
             }
             context.DrawEllipse(Panel, new Pen(active ? Accent : White, active ? 2 : 1), center, 9, 9);

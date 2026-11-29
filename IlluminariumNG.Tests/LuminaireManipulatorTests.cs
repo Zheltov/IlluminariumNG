@@ -38,7 +38,8 @@ public class LuminaireManipulatorTests
                 var orbit = window.GetVisualDescendants().OfType<SceneView>().Last();
                 var heightField = window.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "LuminaireHeight");
                 var rollField = window.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "LuminaireRoll");
-                var undo = window.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Отменить правку"));
+                var menu = ((Grid)window.Content!).Children.OfType<Menu>().Single();
+                var undo = (MenuItem)((MenuItem)menu.Items[1]!).Items[0]!;
                 var original = window.Lights[0];
                 var other = window.Lights[1];
                 Point Handle(LuminaireHandle handle) =>
@@ -54,7 +55,7 @@ public class LuminaireManipulatorTests
                 Assert.That(window.Lights[0].Placement.Height, Is.EqualTo(window.Room.Height - 0.5).Within(0.03));
                 Assert.That(window.Lights[1], Is.SameAs(other));
                 Assert.That(undo.IsEnabled, Is.True);
-                undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                undo.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 Assert.That(window.Lights[0], Is.SameAs(original));
                 Assert.That(double.Parse(heightField.Text!), Is.EqualTo(window.Room.Height));
                 Assert.That(undo.IsEnabled, Is.False);
@@ -80,7 +81,7 @@ public class LuminaireManipulatorTests
                     Assert.That(actual.Azimuth, Is.EqualTo(expected.Azimuth).Within(2));
                     Assert.That(actual.Tilt, Is.EqualTo(expected.Tilt).Within(2));
                     Assert.That(actual.Roll, Is.EqualTo(expected.Roll).Within(2));
-                    undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    undo.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                     Assert.That(window.Lights[0], Is.SameAs(original));
                 }
 
@@ -119,7 +120,7 @@ public class LuminaireManipulatorTests
                 Assert.That(double.Parse(rollField.Text!), Is.Zero);
                 window.Select(0);
                 Assert.That(double.Parse(rollField.Text!), Is.EqualTo(45));
-                undo.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                undo.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 Assert.That(double.Parse(rollField.Text!), Is.Zero);
                 return true;
             }

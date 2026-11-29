@@ -186,7 +186,7 @@ internal sealed partial class SceneView
 
     private void DrawInteriorVolume(DrawingContext context, InteriorElement element, int index)
     {
-        var pen = editor.SelectedInterior == new InteriorSelection(index) ? new Pen(Accent, 2) : Edge;
+        var pen = editor.SelectedInterior == new InteriorSelection(index) ? new Pen(Accent, 2) : _edge;
         if (element is Partition partition)
         {
             if (partition.Openings.IsEmpty)
@@ -228,10 +228,10 @@ internal sealed partial class SceneView
         var openings = editor.InteriorElements.Select((element, index) => (element, index))
             .Where(item => item.element is WallOpening opening && opening.Wall == wallIndex)
             .Select(item => (((WallOpening)item.element).Cut,
-                editor.SelectedInterior == new InteriorSelection(item.index) ? new Pen(Accent, 2) : Edge))
+                editor.SelectedInterior == new InteriorSelection(item.index) ? new Pen(Accent, 2) : _edge))
             .ToArray();
         if (openings.Length == 0)
-            DrawVerticalFace(context, wall.Start, wall.End, 0, room.Height, Wall, Edge);
+            DrawVerticalFace(context, wall.Start, wall.End, 0, room.Height, Wall, _edge);
         else
             DrawCutSurface(context, wall, room.Height, Wall, openings);
     }

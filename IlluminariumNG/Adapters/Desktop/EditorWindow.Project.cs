@@ -20,19 +20,15 @@ internal sealed partial class EditorWindow
 
     private bool IsDirty => _scene.IsDirty;
 
-    private StackPanel ProjectToolbar()
+    private MenuItem FileMenu()
     {
-        var toolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        var open = new Button { Content = "Открыть…" };
-        var save = new Button { Content = "Сохранить" };
-        var saveAs = new Button { Content = "Сохранить как…" };
+        var open = new MenuItem { Header = "Открыть…" };
+        var save = new MenuItem { Header = "Сохранить" };
+        var saveAs = new MenuItem { Header = "Сохранить как…" };
         open.Click += async (_, _) => await RunFileAction(OpenProject);
         save.Click += async (_, _) => await RunFileAction(async () => { await SaveProject(false); });
         saveAs.Click += async (_, _) => await RunFileAction(async () => { await SaveProject(true); });
-        toolbar.Children.Add(open);
-        toolbar.Children.Add(save);
-        toolbar.Children.Add(saveAs);
-        return toolbar;
+        return new MenuItem { Header = "Файл", ItemsSource = new[] { open, save, saveAs } };
     }
 
     private async Task RunFileAction(Func<Task> action)

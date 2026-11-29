@@ -17,7 +17,7 @@ internal sealed partial class EditorWindow : Window
     private readonly SceneView _orbit;
     private readonly TextBlock _status = Label("", 13, Muted);
     private readonly TextBlock _selection = Label("", 13, Muted);
-    private readonly Button _undo = new() { Content = "Отменить правку" };
+    private readonly MenuItem _undo = new() { Header = "Отменить правку" };
     private readonly Button _calculate = new() { Content = "Рассчитать" };
     private readonly Button _remove = new() { Content = "Удалить" };
     private CancellationTokenSource? _pending;
@@ -110,12 +110,10 @@ internal sealed partial class EditorWindow : Window
             toolbar.Children.Add(control);
         }
 
-        var header = new StackPanel { Spacing = 10 };
-        header.Children.Add(Label("Проект освещения", 27, Brushes.White, FontWeight.SemiBold));
-        var projectToolbar = ProjectToolbar();
+        var editMenu = new MenuItem { Header = "Правка", ItemsSource = new[] { _undo } };
+        var menu = new Menu { ItemsSource = new[] { FileMenu(), editMenu } };
         _undo.Click += (_, _) => UndoEdit();
-        projectToolbar.Children.Add(_undo);
-        header.Children.Add(projectToolbar);
+        var header = new StackPanel { Spacing = 8 };
         header.Children.Add(outlineToolbar);
         var snapping = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         snapping.Children.Add(_snapGrid);
@@ -133,12 +131,14 @@ internal sealed partial class EditorWindow : Window
         footer.Children.Add(_selection);
         var layout = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,*,Auto"),
-            RowSpacing = 15,
-            Margin = new Thickness(20)
+            RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"),
+            RowSpacing = 10,
+            Margin = new Thickness(16, 6, 16, 12)
         };
-        Grid.SetRow(views, 1);
-        Grid.SetRow(footer, 2);
+        Grid.SetRow(header, 1);
+        Grid.SetRow(views, 2);
+        Grid.SetRow(footer, 3);
+        layout.Children.Add(menu);
         layout.Children.Add(header);
         layout.Children.Add(views);
         layout.Children.Add(footer);
