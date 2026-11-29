@@ -2,7 +2,7 @@ using System.Numerics;
 
 namespace IlluminariumNG.Domain;
 
-internal record Luminaire(Vector2 Position, Photometry Distribution);
+internal record Luminaire(Vector2 Position, Photometry Distribution, LuminairePlacement Placement = default);
 internal enum PhotometricType { C = 1, B = 2, A = 3 }
 
 internal sealed record Photometry(double[] Vertical, double[] Horizontal, double[][] Candela,
@@ -105,7 +105,10 @@ internal static class Illuminance
     public static double[,] Calculate(Room room, IReadOnlyList<Luminaire> lights, CancellationToken cancellation)
     {
         var result = new double[Columns, Rows];
-        var height = room.Height - Room.WorkHeight;
+        var sources = lights.Select(light => (
+            light.Position, light.Distribution,
+            Height: light.Placement.HeightIn(room) - Room.WorkHeight,
+            Rotation: new LuminaireRotation(light.Placement))).ToArray();
         for (var y = 0; y < Rows; y++)
         {
             cancellation.ThrowIfCancellationRequested();
@@ -120,14 +123,17 @@ internal static class Illuminance
                     continue;
                 }
 
-                foreach (var light in lights)
+                foreach (var light in sources)
                 {
                     var dx = point.X - light.Position.X;
                     var dy = point.Y - light.Position.Y;
+                    var height = light.Height;
+                    if (height <= 0)
+                        continue;
+
                     var distance = Math.Sqrt(dx * dx + dy * dy + height * height);
                     var cosine = height / distance;
-                    var gamma = Math.Acos(cosine) * 180 / Math.PI;
-                    var azimuth = (Math.Atan2(dy, dx) * 180 / Math.PI + 360) % 360;
+                    var (gamma, azimuth) = light.Rotation.LocalAngles(dx, dy, -height, distance);
                     result[x, y] += light.Distribution.Intensity(gamma, azimuth) * cosine / (distance * distance);
                 }
             }

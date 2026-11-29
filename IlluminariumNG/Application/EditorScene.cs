@@ -106,6 +106,12 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights)
             return false;
         }
 
+        if (_lights.Any(light => light.Placement.Height > candidate.Height))
+        {
+            error = "Новый потолок находится ниже светильника с фиксированной высотой.";
+            return false;
+        }
+
         if (candidate.Height != Room.Height || !candidate.Vertices.SequenceEqual(Room.Vertices))
         {
             var elements = new InteriorElement[Elements.Count];
@@ -230,6 +236,22 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights)
 
         RecordEdit();
         _lights[index] = _lights[index] with { Position = snapped };
+        InvalidateResult();
+        return true;
+    }
+
+    public bool TrySetLightPlacement(int index, LuminairePlacement placement, out string? error)
+    {
+        error = placement.Validate(Room.Height);
+        if (error is not null)
+            return false;
+
+        placement = placement.Normalize();
+        if (_lights[index].Placement == placement)
+            return false;
+
+        RecordEdit();
+        _lights[index] = _lights[index] with { Placement = placement };
         InvalidateResult();
         return true;
     }

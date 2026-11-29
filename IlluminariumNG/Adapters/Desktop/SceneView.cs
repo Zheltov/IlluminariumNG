@@ -93,12 +93,19 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         foreach (var index in LightDrawOrder())
         {
             var light = editor.Lights[index];
-            var center = Marker(light);
             var active = index == editor.Selected;
+            if (orbitView && active && _placementDrag?.Index == index && _placementPreview is { } preview)
+                light = light with { Placement = preview };
+            var center = Marker(light);
             if (orbitView)
-                context.DrawLine(Stem, center, Project(light.Position.X, light.Position.Y, Room.WorkHeight));
+            {
+                context.DrawLine(Stem, center, Project(light.Position.X, light.Position.Y, 0));
+                DrawLightDirection(context, light, active);
+            }
             context.DrawEllipse(Panel, new Pen(active ? Accent : White, active ? 2 : 1), center, 9, 9);
             context.DrawEllipse(active ? Accent : White, null, center, 3, 3);
+            if (orbitView && active)
+                DrawPlacementHandles(context, center);
         }
 
         if (!orbitView)
@@ -166,7 +173,23 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         return new Vector2((float)(x + MidX), (float)(y + MidY));
     }
 
-    private Point Marker(Luminaire light) => Project(light.Position.X, light.Position.Y, editor.Room.Height);
+    internal Point Marker(Luminaire light) =>
+        Project(light.Position.X, light.Position.Y, light.Placement.HeightIn(editor.Room));
+
+    private void DrawLightDirection(DrawingContext context, Luminaire light, bool active)
+    {
+        var rotation = new LuminaireRotation(light.Placement);
+        var (x, y, z) = rotation.Axis;
+        var (acrossX, acrossY, acrossZ) = rotation.Across;
+        var height = light.Placement.HeightIn(editor.Room);
+        var length = 32 / Scale;
+        var tip = Project(light.Position.X + x * length, light.Position.Y + y * length, height + z * length);
+        var mark = Project(light.Position.X + (x + 0.4 * acrossX) * length,
+            light.Position.Y + (y + 0.4 * acrossY) * length, height + (z + 0.4 * acrossZ) * length);
+        var pen = new Pen(active ? Accent : White, active ? 2 : 1);
+        context.DrawLine(pen, Marker(light), tip);
+        context.DrawLine(pen, tip, mark);
+    }
 
     private CatalogModel? _placingModel;
 
@@ -214,6 +237,9 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
             return;
         }
 
+        if (orbitView && BeginPlacementDrag(e, point))
+            return;
+
         var hit = LightDrawOrder().Reverse()
             .FirstOrDefault(index => WithinMarker(Marker(editor.Lights[index]), point), -1);
         if (!orbitView)
@@ -238,7 +264,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         {
             editor.Select(hit);
             editor.BeginLightGesture();
-            _dragOffset = editor.Lights[hit].Position - Unproject(point, editor.Room.Height);
+            _dragOffset = editor.Lights[hit].Position - Unproject(point, editor.Lights[hit].Placement.HeightIn(editor.Room));
         }
 
         _last = point;
@@ -265,11 +291,20 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
             return;
         }
 
+        if (_placementDrag is not null)
+        {
+            UpdatePlacementDrag(point);
+            return;
+        }
+
         if (MoveOutlineVertex(point))
             return;
         if (_dragLight)
         {
-            var position = Unproject(point, editor.Room.Height) + _dragOffset;
+            if (editor.Selected < 0)
+                return;
+            var height = editor.Lights[editor.Selected].Placement.HeightIn(editor.Room);
+            var position = Unproject(point, height) + _dragOffset;
             if (!orbitView)
             {
                 var snapped = SnapPoint(new RoomPoint(position.X, position.Y));
@@ -294,6 +329,11 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         if (e.Pointer == _pointer &&
             e.InitialPressMouseButton == MouseButton.Left)
         {
+            if (_placementDrag is not null)
+            {
+                UpdatePlacementDrag(e.GetPosition(this));
+                FinishPlacementDrag(apply: true);
+            }
             CommitOutlineVertex();
             e.Pointer.Capture(null);
         }
@@ -305,6 +345,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         if (e.Pointer == _pointer)
         {
             _pointer = null;
+            FinishPlacementDrag(apply: false);
             if (_dragLight)
             {
                 _dragLight = false;
@@ -326,6 +367,12 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
     {
         base.OnPointerWheelChanged(e);
+        if (_placementDrag is not null)
+        {
+            e.Handled = true;
+            return;
+        }
+
         _zoom = Math.Clamp(_zoom * Math.Pow(1.15, e.Delta.Y), 0.55, 2.5);
         InvalidateVisual();
         e.Handled = true;

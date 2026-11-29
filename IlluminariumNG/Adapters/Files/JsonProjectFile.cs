@@ -8,7 +8,7 @@ namespace IlluminariumNG.Adapters.Files;
 
 internal sealed class JsonProjectFile : IProjectFile
 {
-    private const int Version = 5;
+    private const int Version = 6;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true
@@ -23,7 +23,8 @@ internal sealed class JsonProjectFile : IProjectFile
     private sealed record OpeningData(double? Offset, double? Width, double? Bottom, double? Height);
     private sealed record VertexData(double? X, double? Y);
     private sealed record LightData(float? X, float? Y, double[]? Vertical, double[]? Horizontal, double[]?[]? Candela,
-        PhotometricType Type = PhotometricType.C);
+        PhotometricType Type = PhotometricType.C, PlacementData? Placement = null);
+    private sealed record PlacementData(double? Height, double? Azimuth, double? Tilt, double? Roll);
 
     public async Task<LightingProject> ReadAsync(Stream stream)
     {
@@ -60,6 +61,7 @@ internal sealed class JsonProjectFile : IProjectFile
             case 2:
             case 3:
             case 4:
+            case 5:
             case Version:
                 var data = root.Deserialize<ProjectData>(JsonOptions)!;
                 if (data.Vertices is null || data.Vertices.Any(p => p?.X is null || p.Y is null))
@@ -92,7 +94,7 @@ internal sealed class JsonProjectFile : IProjectFile
 
         var lights = new Luminaire[lightData.Length];
         for (var i = 0; i < lights.Length; i++)
-            lights[i] = ReadLight(room, lightData[i], i + 1, number == 1);
+            lights[i] = ReadLight(room, lightData[i], i + 1, number);
         return new LightingProject(room, lights) { Elements = Array.AsReadOnly(elements) };
     }
 
@@ -131,10 +133,10 @@ internal sealed class JsonProjectFile : IProjectFile
         _ => throw new ArgumentException("Неизвестный тип элемента помещения.", nameof(element))
     };
 
-    private static Luminaire ReadLight(Room room, LightData? data, int number, bool legacy)
+    private static Luminaire ReadLight(Room room, LightData? data, int number, int version)
     {
         if (data?.X is not float x || data.Y is not float y ||
-            !(legacy
+            !(version == 1
                 ? x >= 0.25f && x <= (float)room.Width - 0.25f && y >= 0.25f && y <= (float)room.Depth - 0.25f
                 : room.Contains(new Vector2(x, y))))
             throw new FormatException($"Некорректные координаты светильника {number}.");
@@ -153,13 +155,26 @@ internal sealed class JsonProjectFile : IProjectFile
             candela[i] = row;
         }
 
-        return new Luminaire(new Vector2(x, y), new Photometry(vertical, horizontal, candela, data.Type));
+        var placement = default(LuminairePlacement);
+        if (version == Version)
+        {
+            if (data.Placement is not { Azimuth: double azimuth, Tilt: double tilt, Roll: double roll } pose)
+                throw new FormatException($"Отсутствуют параметры светильника {number}.");
+            placement = new LuminairePlacement(pose.Height, azimuth, tilt, roll);
+            if (placement.Validate(room.Height) is { } error)
+                throw new FormatException($"Светильник {number}. {error}");
+            placement = placement.Normalize();
+        }
+
+        return new Luminaire(new Vector2(x, y), new Photometry(vertical, horizontal, candela, data.Type), placement);
     }
 
     public static Task WriteAsync(Stream stream, LightingProject project)
     {
         var lights = project.Lights.Select(light => new LightData(light.Position.X, light.Position.Y,
-            light.Distribution.Vertical, light.Distribution.Horizontal, light.Distribution.Candela, light.Distribution.Type)).ToArray();
+            light.Distribution.Vertical, light.Distribution.Horizontal, light.Distribution.Candela, light.Distribution.Type,
+            new PlacementData(light.Placement.Height, light.Placement.Azimuth, light.Placement.Tilt,
+                light.Placement.Roll))).ToArray();
         var vertices = project.Room.Vertices.Select(p => new VertexData(p.X, p.Y)).ToArray();
         return JsonSerializer.SerializeAsync(stream,
             new ProjectData(Version, project.Room.Height, vertices, lights, project.Elements.Select(WriteElement).ToArray()), JsonOptions);

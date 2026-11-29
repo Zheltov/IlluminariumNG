@@ -58,7 +58,7 @@ internal sealed partial class EditorWindow : Window
         _orbit = new SceneView(this, true);
         var views = new Grid { ColumnDefinitions = new ColumnDefinitions("*,*"), ColumnSpacing = 12 };
         var plan = ViewPanel("План помещения", "Перетащите светильник или выберите инструмент редактора", _plan);
-        var orbit = ViewPanel("3D-вид", "Перетащите фон для поворота · прокрутите для зума", _orbit);
+        var orbit = ViewPanel("3D-вид", "Фон — камера · ручки В — высота, А — азимут, Н — наклон, К — крен", _orbit);
         Grid.SetColumn(orbit, 1);
         views.Children.Add(plan);
         views.Children.Add(orbit);
@@ -126,6 +126,7 @@ internal sealed partial class EditorWindow : Window
         header.Children.Add(InteriorToolbar());
         header.Children.Add(toolbar);
         header.Children.Add(CatalogToolbar());
+        header.Children.Add(PlacementToolbar());
         var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
         Grid.SetColumn(_selection, 1);
         footer.Children.Add(_status);
@@ -166,6 +167,11 @@ internal sealed partial class EditorWindow : Window
 
     private void UndoKeyDown(object? sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && _orbit.CancelPlacementDrag())
+        {
+            e.Handled = true;
+            return;
+        }
         var modifier = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
         if (_fileAction || e.Key != Key.Z || e.KeyModifiers != modifier || e.Source is TextBox)
             return;
@@ -176,6 +182,9 @@ internal sealed partial class EditorWindow : Window
 
     private void UndoEdit()
     {
+        if (_orbit.CancelPlacementDrag())
+            return;
+
         if (_plan.HasDraft)
         {
             _plan.StopInteraction();
@@ -188,18 +197,25 @@ internal sealed partial class EditorWindow : Window
 
         _plan.StopInteraction();
         _orbit.StopInteraction();
+        var selectedLight = Selected >= 0 ? Lights[Selected] : null;
+        var count = Lights.Count;
         if (!_scene.TryUndo())
             return;
 
         _plan.CancelOutline();
         _height.Text = Room.Height.ToString();
         RefreshInteriorSelection(null);
-        Selected = -1;
+        if (selectedLight is null || Lights.Count != count ||
+            Lights[Selected].Position != selectedLight.Position ||
+            Lights[Selected].Distribution != selectedLight.Distribution)
+            Selected = -1;
         SceneChanged();
     }
 
     public void Select(int index)
     {
+        if (Selected != index)
+            _orbit.CancelPlacementDrag();
         Selected = index;
         Refresh();
     }
@@ -289,6 +305,7 @@ internal sealed partial class EditorWindow : Window
     {
         _status.Text = _resultStatus;
         RefreshUndo();
+        RefreshPlacementFields(_orbit.PlacementPreview);
         _remove.IsEnabled = Selected >= 0;
         _selection.Text = Selected < 0
             ? $"Светильников: {Lights.Count}"

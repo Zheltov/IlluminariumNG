@@ -24,6 +24,7 @@ public class ProjectFileTests
         Assert.That(project.Room.Vertices, Is.EqualTo(new Room(8, 6).Vertices));
         Assert.That(project.Room.Height, Is.EqualTo(2.8));
         AssertLamp(project.Lights.Single());
+        Assert.That(project.Lights.Single().Placement, Is.EqualTo(default(LuminairePlacement)));
         Assert.That(project.Elements, Is.Empty);
     }
 
@@ -70,6 +71,8 @@ public class ProjectFileTests
             var distribution = store.Load().Single().Distribution;
             Assert.That(scene.TryAddLight(distribution, new(1, 2)), Is.True);
             Assert.That(scene.TryAddLight(distribution, new(3, 4)), Is.True);
+            Assert.That(scene.TrySetLightPlacement(0, new(2.1, 90, 25, 30), out _), Is.True);
+            Assert.That(scene.TrySetLightPlacement(1, new(null, 270, 15, 80), out _), Is.True);
             await JsonProjectFile.WriteAsync(projectFile, scene.SnapshotProject());
         }
         finally
@@ -84,6 +87,7 @@ public class ProjectFileTests
             var expectedLight = scene.Lights[i];
             var restoredLight = restored.Lights[i];
             Assert.That(restoredLight.Position, Is.EqualTo(expectedLight.Position));
+            Assert.That(restoredLight.Placement, Is.EqualTo(expectedLight.Placement));
             Assert.That(restoredLight.Distribution.Vertical, Is.EqualTo(expectedLight.Distribution.Vertical));
             Assert.That(restoredLight.Distribution.Horizontal, Is.EqualTo(expectedLight.Distribution.Horizontal));
             Assert.That(restoredLight.Distribution.Candela, Is.EqualTo(expectedLight.Distribution.Candela));
@@ -128,6 +132,33 @@ public class ProjectFileTests
             directory.Delete(true);
         }
     }
+
+    [TestCase(2)]
+    [TestCase(3)]
+    [TestCase(4)]
+    [TestCase(5)]
+    public async Task PreviouslySavedLightsDefaultToCeilingAndZeroAngles(int version)
+    {
+        using var file = Json(ProjectWithLight(version, ""));
+        var project = await new JsonProjectFile().ReadAsync(file);
+        Assert.That(project.Lights.Single().Placement, Is.EqualTo(default(LuminairePlacement)));
+    }
+
+    [TestCase("")]
+    [TestCase(""","placement":{"height":0,"azimuth":0,"tilt":0,"roll":0}""")]
+    [TestCase(""","placement":{"height":3.1,"azimuth":0,"tilt":0,"roll":0}""")]
+    [TestCase(""","placement":{"height":2,"azimuth":0,"tilt":181,"roll":0}""")]
+    [TestCase(""","placement":{"height":2,"azimuth":0,"tilt":0}""")]
+    public void RejectsInvalidVersionSixPlacement(string placement)
+    {
+        using var file = Json(ProjectWithLight(6, placement));
+        Assert.ThrowsAsync<FormatException>(async () => await new JsonProjectFile().ReadAsync(file));
+    }
+
+    private static string ProjectWithLight(int version, string placement) => $$"""
+        {"formatVersion":{{version}},"height":3,"vertices":[{"x":0,"y":0},{"x":4,"y":0},{"x":0,"y":4}],
+         "elements":[],"lights":[{"x":1,"y":1,"vertical":[0,90],"horizontal":[0],"candela":[[780,0]]{{placement}} }]}
+        """;
 
     [TestCase("""{"formatVersion":15}""")]
     [TestCase("""{"formatVersion":2,"height":3,"vertices":[{"x":0,"y":0},{"x":2,"y":2},{"x":2,"y":0},{"x":0,"y":2}],"lights":[]}""")]
