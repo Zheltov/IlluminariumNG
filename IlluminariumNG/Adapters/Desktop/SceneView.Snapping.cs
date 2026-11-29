@@ -78,7 +78,7 @@ internal sealed partial class SceneView
                 ? host.Span.At(SnapOffset(host.Span, fraction * host.Span.Length, host.Span.Length - width))
                 : null);
         }
-        else if ((_outline is not null && _drawing) || _interiorTool is not null)
+        else if ((_outline is not null && _drawing) || _interiorTool is not null || _placingModel is not null)
             PreviewSnap(SnapPoint(OutlinePoint(pointer)));
         else
             ClearSnapPreview();

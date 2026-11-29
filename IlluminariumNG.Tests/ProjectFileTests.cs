@@ -28,7 +28,7 @@ public class ProjectFileTests
     }
 
     [Test]
-    public async Task VersionFourRoundTripPreservesGeometryAndPhotometry()
+    public async Task CurrentVersionRoundTripPreservesGeometryAndPhotometry()
     {
         using var legacy = Json(Legacy);
         var source = await new JsonProjectFile().ReadAsync(legacy);
@@ -52,6 +52,81 @@ public class ProjectFileTests
         Assert.That(actual with { Openings = expected.Openings }, Is.EqualTo(expected));
         Assert.That(actual.Openings, Is.EqualTo(expected.Openings));
         AssertLamp(project.Lights.Single());
+    }
+
+    [Test]
+    public async Task CatalogInstancesKeepPhotometryAndIlluminanceWithoutCatalogOrIes()
+    {
+        var directory = Directory.CreateTempSubdirectory();
+        using var projectFile = new MemoryStream();
+        var scene = new EditorScene(new Room(8, 6), []);
+        try
+        {
+            var iesPath = Path.Combine(directory.FullName, "fixture.ies");
+            await File.WriteAllTextAsync(iesPath, IesPhotometryReaderTests.PhotometricData);
+            var imported = IesPhotometryReader.ParseModel(await File.ReadAllTextAsync(iesPath), "fixture.ies");
+            var store = new SqliteLuminaireCatalog(Path.Combine(directory.FullName, "catalog.db"));
+            store.Add(new CatalogModel(Guid.NewGuid(), imported.Name, imported.Manufacturer, imported.Distribution));
+            var distribution = store.Load().Single().Distribution;
+            Assert.That(scene.TryAddLight(distribution, new(1, 2)), Is.True);
+            Assert.That(scene.TryAddLight(distribution, new(3, 4)), Is.True);
+            await JsonProjectFile.WriteAsync(projectFile, scene.SnapshotProject());
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
+
+        projectFile.Position = 0;
+        var restored = await new JsonProjectFile().ReadAsync(projectFile);
+        for (var i = 0; i < scene.Lights.Count; i++)
+        {
+            var expectedLight = scene.Lights[i];
+            var restoredLight = restored.Lights[i];
+            Assert.That(restoredLight.Position, Is.EqualTo(expectedLight.Position));
+            Assert.That(restoredLight.Distribution.Vertical, Is.EqualTo(expectedLight.Distribution.Vertical));
+            Assert.That(restoredLight.Distribution.Horizontal, Is.EqualTo(expectedLight.Distribution.Horizontal));
+            Assert.That(restoredLight.Distribution.Candela, Is.EqualTo(expectedLight.Distribution.Candela));
+        }
+
+        var loadedScene = new EditorScene(restored.Room, restored.Lights);
+        var expected = (await scene.CalculateAsync(CancellationToken.None))!;
+        var actual = (await loadedScene.CalculateAsync(CancellationToken.None))!;
+        Assert.That(actual.GetLength(0), Is.EqualTo(expected.GetLength(0)));
+        Assert.That(actual.GetLength(1), Is.EqualTo(expected.GetLength(1)));
+        for (var x = 0; x < expected.GetLength(0); x++)
+            for (var y = 0; y < expected.GetLength(1); y++)
+                Assert.That(actual[x, y], Is.EqualTo(expected[x, y]).Within(Math.Max(0.000001, 0.000000001 * Math.Abs(expected[x, y]))));
+    }
+
+    [TestCase(1, "0 90", "90 270")]
+    [TestCase(2, "-90 90", "-90 90")]
+    [TestCase(3, "-90 90", "0 90")]
+    public async Task CatalogAndProjectPreservePhotometricCoordinates(int type, string vertical, string horizontal)
+    {
+        var distribution = IesPhotometryReaderTests.ReadTable(type, vertical, horizontal, "100 150 200 250");
+        var directory = Directory.CreateTempSubdirectory();
+        try
+        {
+            var catalog = new SqliteLuminaireCatalog(Path.Combine(directory.FullName, "catalog.db"));
+            catalog.Add(new CatalogModel(Guid.NewGuid(), "Модель", "", distribution));
+            var stored = catalog.Load().Single().Distribution;
+            Assert.That(stored.Type, Is.EqualTo(distribution.Type));
+            Assert.That(stored.Horizontal, Is.EqualTo(distribution.Horizontal));
+
+            using var file = new MemoryStream();
+            await JsonProjectFile.WriteAsync(file, new LightingProject(new Room(8, 6), [new(new(2, 2), stored)]));
+            file.Position = 0;
+            var restored = (await new JsonProjectFile().ReadAsync(file)).Lights.Single().Distribution;
+            Assert.That(restored.Type, Is.EqualTo(distribution.Type));
+            Assert.That(restored.Vertical, Is.EqualTo(distribution.Vertical));
+            Assert.That(restored.Horizontal, Is.EqualTo(distribution.Horizontal));
+            Assert.That(restored.Intensity(45, 30), Is.EqualTo(distribution.Intensity(45, 30)).Within(1e-9));
+        }
+        finally
+        {
+            directory.Delete(true);
+        }
     }
 
     [TestCase("""{"formatVersion":15}""")]

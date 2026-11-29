@@ -13,10 +13,11 @@ internal sealed partial class SceneView
     private int _vertex = -1;
     private RoomPoint _originalVertex;
 
-    public bool HasDraft => (_drawing && _outline is not null) || _vertex >= 0 || _interiorTool is not null;
+    public bool HasDraft => (_drawing && _outline is not null) || _vertex >= 0 || _interiorTool is not null || _placingModel is not null;
 
     public void BeginOutline(bool drawing)
     {
+        CancelLightPlacement();
         CancelInterior();
         _drawing = drawing;
         _outline = drawing ? [] : editor.Room.Vertices.ToList();

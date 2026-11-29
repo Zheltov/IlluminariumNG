@@ -15,6 +15,7 @@ internal sealed partial class SceneView
 
     public void BeginInterior(InteriorTool tool)
     {
+        CancelLightPlacement();
         CancelOutline();
         _interiorTool = tool;
         _firstInteriorPoint = null;

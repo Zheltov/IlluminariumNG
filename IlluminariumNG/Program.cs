@@ -4,6 +4,7 @@ using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using IlluminariumNG.Adapters.Desktop;
 using IlluminariumNG.Adapters.Files;
+using IlluminariumNG.Application;
 
 namespace IlluminariumNG;
 
@@ -25,7 +26,11 @@ public sealed class App : Avalonia.Application
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
-            desktop.MainWindow = new EditorWindow(new JsonProjectFile());
+        {
+            var directory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            var catalog = new SqliteLuminaireCatalog(Path.Combine(directory, "IlluminariumNG", "catalog.db"));
+            desktop.MainWindow = new EditorWindow(new JsonProjectFile(), new LuminaireCatalogViewModel(catalog));
+        }
 
         base.OnFrameworkInitializationCompleted();
     }

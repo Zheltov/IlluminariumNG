@@ -168,6 +168,24 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
 
     private Point Marker(Luminaire light) => Project(light.Position.X, light.Position.Y, editor.Room.Height);
 
+    private CatalogModel? _placingModel;
+
+    public void BeginLightPlacement(CatalogModel model)
+    {
+        StopInteraction();
+        CancelOutline();
+        CancelInterior();
+        _placingModel = model;
+        editor.RefreshUndo();
+    }
+
+    public void CancelLightPlacement()
+    {
+        _placingModel = null;
+        ClearSnapPreview();
+        editor.RefreshUndo();
+    }
+
     protected override async void OnPointerPressed(PointerPressedEventArgs e)
     {
         base.OnPointerPressed(e);
@@ -180,6 +198,14 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
 
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
             return;
+
+        if (!orbitView && _placingModel is { } model)
+        {
+            var position = SnapPoint(OutlinePoint(point));
+            editor.PlaceCatalogModel(model, new Vector2((float)position.X, (float)position.Y));
+            e.Handled = true;
+            return;
+        }
 
         if (!orbitView && _interiorTool is not null)
         {

@@ -8,7 +8,7 @@ namespace IlluminariumNG.Adapters.Files;
 
 internal sealed class JsonProjectFile : IProjectFile
 {
-    private const int Version = 4;
+    private const int Version = 5;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true
@@ -22,7 +22,8 @@ internal sealed class JsonProjectFile : IProjectFile
         VertexData? Start = null, VertexData? End = null, OpeningData?[]? Openings = null);
     private sealed record OpeningData(double? Offset, double? Width, double? Bottom, double? Height);
     private sealed record VertexData(double? X, double? Y);
-    private sealed record LightData(float? X, float? Y, double[]? Vertical, double[]? Horizontal, double[]?[]? Candela);
+    private sealed record LightData(float? X, float? Y, double[]? Vertical, double[]? Horizontal, double[]?[]? Candela,
+        PhotometricType Type = PhotometricType.C);
 
     public async Task<LightingProject> ReadAsync(Stream stream)
     {
@@ -58,6 +59,7 @@ internal sealed class JsonProjectFile : IProjectFile
                 break;
             case 2:
             case 3:
+            case 4:
             case Version:
                 var data = root.Deserialize<ProjectData>(JsonOptions)!;
                 if (data.Vertices is null || data.Vertices.Any(p => p?.X is null || p.Y is null))
@@ -74,7 +76,7 @@ internal sealed class JsonProjectFile : IProjectFile
                 {
                     if (data.Elements is null)
                         throw new FormatException("В файле отсутствует список элементов помещения.");
-                    elements = data.Elements.Select(element => ReadElement(element, number == Version)).ToArray();
+                    elements = data.Elements.Select(element => ReadElement(element, number >= 4)).ToArray();
                     var error = InteriorGeometry.Validate(room, elements);
                     if (error is not null)
                         throw new FormatException(error);
@@ -138,8 +140,7 @@ internal sealed class JsonProjectFile : IProjectFile
             throw new FormatException($"Некорректные координаты светильника {number}.");
 
         if (data.Vertical is not { Length: >= 2 } vertical || data.Horizontal is not { Length: >= 1 } horizontal ||
-            !AnglesIncrease(vertical) || !AnglesIncrease(horizontal) || vertical[0] < 0 || vertical[^1] > 180 ||
-            horizontal[0] != 0 || horizontal[^1] is not (0 or 90 or 180 or 360) ||
+            !Photometry.HasValidAngles(data.Type, vertical, horizontal) ||
             data.Candela is not { } rows || rows.Length != horizontal.Length)
             throw new FormatException($"Некорректная фотометрия светильника {number}.");
 
@@ -152,16 +153,13 @@ internal sealed class JsonProjectFile : IProjectFile
             candela[i] = row;
         }
 
-        return new Luminaire(new Vector2(x, y), new Photometry(vertical, horizontal, candela));
+        return new Luminaire(new Vector2(x, y), new Photometry(vertical, horizontal, candela, data.Type));
     }
-
-    private static bool AnglesIncrease(double[] angles) =>
-        angles.All(double.IsFinite) && angles.Zip(angles.Skip(1)).All(pair => pair.First < pair.Second);
 
     public static Task WriteAsync(Stream stream, LightingProject project)
     {
         var lights = project.Lights.Select(light => new LightData(light.Position.X, light.Position.Y,
-            light.Distribution.Vertical, light.Distribution.Horizontal, light.Distribution.Candela)).ToArray();
+            light.Distribution.Vertical, light.Distribution.Horizontal, light.Distribution.Candela, light.Distribution.Type)).ToArray();
         var vertices = project.Room.Vertices.Select(p => new VertexData(p.X, p.Y)).ToArray();
         return JsonSerializer.SerializeAsync(stream,
             new ProjectData(Version, project.Room.Height, vertices, lights, project.Elements.Select(WriteElement).ToArray()), JsonOptions);

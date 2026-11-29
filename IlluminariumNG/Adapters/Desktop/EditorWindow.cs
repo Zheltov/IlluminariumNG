@@ -5,8 +5,6 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
-using IlluminariumNG.Adapters.Files;
 using IlluminariumNG.Application;
 using IlluminariumNG.Domain;
 
@@ -45,9 +43,10 @@ internal sealed partial class EditorWindow : Window
 
     private readonly IProjectFile _projectFile;
 
-    public EditorWindow(IProjectFile projectFile)
+    public EditorWindow(IProjectFile projectFile, LuminaireCatalogViewModel catalog)
     {
         _projectFile = projectFile;
+        _catalog = catalog;
         UpdateProjectTitle();
         Width = 1200;
         Height = 760;
@@ -83,6 +82,7 @@ internal sealed partial class EditorWindow : Window
         {
             _plan.CancelOutline();
             _plan.CancelInterior();
+            _plan.CancelLightPlacement();
             Refresh();
         };
         var setHeight = new Button { Content = "Задать высоту" };
@@ -93,8 +93,6 @@ internal sealed partial class EditorWindow : Window
 
         var add = new Button { Content = "Добавить" };
         add.Click += (_, _) => AddLight(Photometry.Sample);
-        var import = new Button { Content = "Открыть IES…" };
-        import.Click += async (_, _) => await RunFileAction(ImportPhotometry);
         _remove.Click += (_, _) =>
         {
             if (Selected < 0)
@@ -106,7 +104,7 @@ internal sealed partial class EditorWindow : Window
         _calculate.Click += async (_, _) => await Calculate();
 
         var toolbar = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
-        foreach (var control in new[] { add, import, _remove, _calculate })
+        foreach (var control in new[] { add, _remove, _calculate })
         {
             control.VerticalAlignment = VerticalAlignment.Bottom;
             toolbar.Children.Add(control);
@@ -127,6 +125,7 @@ internal sealed partial class EditorWindow : Window
         header.Children.Add(snapping);
         header.Children.Add(InteriorToolbar());
         header.Children.Add(toolbar);
+        header.Children.Add(CatalogToolbar());
         var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
         Grid.SetColumn(_selection, 1);
         footer.Children.Add(_status);
@@ -144,6 +143,11 @@ internal sealed partial class EditorWindow : Window
         layout.Children.Add(footer);
         Content = layout;
         AddHandler(KeyDownEvent, UndoKeyDown, RoutingStrategies.Tunnel);
+        Opened += async (_, _) => await RunCatalogAction(async () =>
+        {
+            await _catalog.Load();
+            RefreshCatalog();
+        });
         Closing += OnProjectClosing;
         Closed += (_, _) => _pending?.Cancel();
         Refresh();
@@ -177,6 +181,7 @@ internal sealed partial class EditorWindow : Window
             _plan.StopInteraction();
             _plan.CancelOutline();
             _plan.CancelInterior();
+            _plan.CancelLightPlacement();
             Refresh();
             return;
         }
@@ -235,28 +240,6 @@ internal sealed partial class EditorWindow : Window
 
         Selected = Lights.Count - 1;
         SceneChanged();
-    }
-
-    private async Task ImportPhotometry()
-    {
-        try
-        {
-            var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-            {
-                Title = "Выберите фотометрию",
-                FileTypeFilter = [new FilePickerFileType("Фотометрия IES") { Patterns = ["*.ies", "*.IES"] }]
-            });
-            if (files.Count == 0)
-                return;
-
-            await using var stream = await files[0].OpenReadAsync();
-            using var reader = new StreamReader(stream);
-            AddLight(IesPhotometryReader.Parse(await reader.ReadToEndAsync()));
-        }
-        catch (Exception ex) when (ex is IOException or FormatException or UnauthorizedAccessException)
-        {
-            _status.Text = ex.Message;
-        }
     }
 
     private async Task Calculate()

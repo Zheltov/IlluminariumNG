@@ -208,7 +208,11 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights)
     public bool TryAddLight(Photometry distribution)
     {
         var point = Room.InteriorPoint();
-        var position = new Vector2((float)point.X, (float)point.Y);
+        return TryAddLight(distribution, new Vector2((float)point.X, (float)point.Y));
+    }
+
+    public bool TryAddLight(Photometry distribution, Vector2 position)
+    {
         if (!Room.Contains(position))
             return false;
 

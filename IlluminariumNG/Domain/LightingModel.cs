@@ -3,19 +3,56 @@ using System.Numerics;
 namespace IlluminariumNG.Domain;
 
 internal record Luminaire(Vector2 Position, Photometry Distribution);
-internal sealed record Photometry(double[] Vertical, double[] Horizontal, double[][] Candela)
+internal enum PhotometricType { C = 1, B = 2, A = 3 }
+
+internal sealed record Photometry(double[] Vertical, double[] Horizontal, double[][] Candela,
+    PhotometricType Type = PhotometricType.C)
 {
     public static Photometry Sample { get; } = new([0, 30, 60, 90], [0], [[780, 550, 130, 0]]);
 
     public double Intensity(double vertical, double horizontal)
     {
-        if (vertical < Vertical[0] || vertical > Vertical[^1])
-            return 0;
+        if (Type == PhotometricType.A)
+        {
+            vertical -= 90;
+            horizontal = horizontal <= 180 ? -horizontal : 360 - horizontal;
+        }
+        else if (Type == PhotometricType.B)
+        {
+            var gamma = vertical * Math.PI / 180;
+            var azimuth = horizontal * Math.PI / 180;
+            var radial = Math.Sin(gamma);
+            var down = Math.Cos(gamma);
+            vertical = Math.Atan2(radial * Math.Cos(azimuth), down) * 180 / Math.PI;
+            horizontal = Math.Atan2(-radial * Math.Sin(azimuth), down) * 180 / Math.PI;
+            if (Vertical[0] == 0)
+                vertical = Math.Abs(vertical);
+        }
 
-        if (Horizontal[^1] is 90 or 180 && horizontal > 180)
-            horizontal = 360 - horizontal;
-        if (Horizontal[^1] == 90 && horizontal > 90)
-            horizontal = 180 - horizontal;
+        if (Type != PhotometricType.C)
+        {
+            if (Horizontal[0] == 0)
+                horizontal = Math.Abs(horizontal);
+        }
+        else if (Horizontal[0] == 90)
+        {
+            // The measured half is reflected across the C90–C270 plane.
+            if (horizontal < 90)
+                horizontal = 180 - horizontal;
+            else if (horizontal > 270)
+                horizontal = 540 - horizontal;
+        }
+        else
+        {
+            if (Horizontal[^1] is 90 or 180 && horizontal > 180)
+                horizontal = 360 - horizontal;
+            if (Horizontal[^1] == 90 && horizontal > 90)
+                horizontal = 180 - horizontal;
+        }
+
+        if (vertical < Vertical[0] || vertical > Vertical[^1] ||
+            Horizontal.Length > 1 && (horizontal < Horizontal[0] || horizontal > Horizontal[^1]))
+            return 0;
 
         var (v0, v1, t) = Interval(Vertical, vertical);
         var (h0, h1, u) = Interval(Horizontal, horizontal);
@@ -23,6 +60,26 @@ internal sealed record Photometry(double[] Vertical, double[] Horizontal, double
         var upper = double.Lerp(Candela[h1][v0], Candela[h1][v1], t);
         return double.Lerp(lower, upper, u);
     }
+
+    public static bool HasValidAngles(PhotometricType type, double[] vertical, double[] horizontal)
+    {
+        if (vertical.Length < 2 || horizontal.Length < 1 ||
+            !Increasing(vertical) || !Increasing(horizontal))
+            return false;
+
+        return type switch
+        {
+            PhotometricType.C => vertical[0] >= 0 && vertical[^1] <= 180 &&
+                (horizontal[0] == 0 && horizontal[^1] is 0 or 90 or 180 or 360 ||
+                 horizontal[0] == 90 && horizontal[^1] == 270),
+            PhotometricType.A or PhotometricType.B => vertical[0] is -90 or 0 && vertical[^1] == 90 &&
+                horizontal[0] is -90 or 0 && horizontal[^1] == 90,
+            _ => false
+        };
+    }
+
+    private static bool Increasing(double[] angles) =>
+        angles.All(double.IsFinite) && angles.Zip(angles.Skip(1)).All(pair => pair.First < pair.Second);
 
     private static (int Lower, int Upper, double Fraction) Interval(double[] angles, double angle)
     {

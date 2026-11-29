@@ -119,6 +119,7 @@ internal sealed partial class EditorWindow
         _height.Text = Room.Height.ToString();
         _plan.CancelOutline();
         _plan.CancelInterior();
+        _plan.CancelLightPlacement();
         RefreshInteriorSelection(null);
         Selected = -1;
         SceneChanged();
