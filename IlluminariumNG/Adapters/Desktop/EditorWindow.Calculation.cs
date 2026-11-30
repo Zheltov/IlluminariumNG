@@ -32,7 +32,7 @@ internal sealed partial class EditorWindow
             if (_updatingSurfaceList || _surfaceList.SelectedIndex < 0)
                 return;
             _scene.SelectSurface(_surfaceList.SelectedIndex - 1);
-            _pending?.Cancel();
+            CancelCalculation();
             _resultStatus = CalculationName;
             Refresh();
         };

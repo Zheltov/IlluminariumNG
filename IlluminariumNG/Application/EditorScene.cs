@@ -3,7 +3,7 @@ using IlluminariumNG.Domain;
 
 namespace IlluminariumNG.Application;
 
-internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights)
+internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights, IRayVisibilityFactory? visibilityFactory = null)
 {
     private readonly List<Luminaire> _lights = lights.ToList();
     private readonly Stack<SceneState> _undo = new();
@@ -36,13 +36,19 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights)
         return !IsDirty;
     }
 
-    public async Task<double[,]?> CalculateAsync(CancellationToken cancellation)
+    public async Task<double[,]?> CalculateAsync(CancellationToken cancellation, IProgress<int>? progress = null)
     {
         var room = Room;
         var lights = _lights.ToArray();
+        var elements = Elements;
         var revision = Revision;
         var grid = ActiveCalculationGrid();
-        var result = await Task.Run(() => Illuminance.Calculate(room, lights, grid, cancellation));
+        var result = await Task.Run(() =>
+        {
+            cancellation.ThrowIfCancellationRequested();
+            using var visibility = visibilityFactory?.Create(room, elements, cancellation);
+            return Illuminance.Calculate(room, lights, grid, cancellation, visibility, progress);
+        }, cancellation);
         return !cancellation.IsCancellationRequested && TryPublishResult(revision, result, grid) ? result : null;
     }
 

@@ -106,17 +106,28 @@ internal static class Illuminance
         Calculate(room, lights, CalculationGrid.WorkPlane(room), cancellation);
 
     public static double[,] Calculate(Room room, IReadOnlyList<Luminaire> lights, CalculationGrid grid,
-        CancellationToken cancellation)
+        CancellationToken cancellation, IRayVisibility? visibility = null, IProgress<int>? progress = null)
     {
         var result = new double[grid.Columns, grid.Rows];
         var sources = lights.Select(light => (
             light.Position, light.Distribution,
             Height: light.Placement.HeightIn(room),
             Rotation: new LuminaireRotation(light.Placement))).ToArray();
+        var total = grid.Columns * grid.Rows;
+        var lastPercent = -1;
         for (var y = 0; y < grid.Rows; y++)
         for (var x = 0; x < grid.Columns; x++)
         {
             cancellation.ThrowIfCancellationRequested();
+            if (progress is not null)
+            {
+                var percent = (y * grid.Columns + x) * 100 / total;
+                if (percent != lastPercent)
+                {
+                    progress.Report(percent);
+                    lastPercent = percent;
+                }
+            }
             var point = grid.At(x + 0.5, y + 0.5);
             if (point.Z < 0 || point.Z > room.Height || !room.Contains(new RoomPoint(point.X, point.Y)))
             {
@@ -126,11 +137,15 @@ internal static class Illuminance
 
             foreach (var light in sources)
             {
+                cancellation.ThrowIfCancellationRequested();
                 var dx = point.X - light.Position.X;
                 var dy = point.Y - light.Position.Y;
                 var dz = point.Z - light.Height;
                 var incidence = -(dx * grid.Normal.X + dy * grid.Normal.Y + dz * grid.Normal.Z);
                 if (incidence <= 0)
+                    continue;
+
+                if (visibility?.IsBlocked(new ScenePoint(light.Position.X, light.Position.Y, light.Height), point) == true)
                     continue;
 
                 var distance = Math.Sqrt(dx * dx + dy * dy + dz * dz);
@@ -140,6 +155,8 @@ internal static class Illuminance
             }
         }
 
+        cancellation.ThrowIfCancellationRequested();
+        progress?.Report(100);
         return result;
     }
 }

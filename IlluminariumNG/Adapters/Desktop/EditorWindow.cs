@@ -18,18 +18,18 @@ internal sealed partial class EditorWindow : Window
     private readonly TextBlock _status = Label("", 13, Muted);
     private readonly TextBlock _selection = Label("", 13, Muted);
     private readonly MenuItem _undo = new() { Header = "Отменить правку" };
+    private readonly ProgressBar _calculationProgress = new()
+    {
+        Name = "CalculationProgress", Width = 100, Minimum = 0, Maximum = 100, IsVisible = false
+    };
+    private readonly TextBlock _calculationPhase = Label("", 12, Muted);
     private readonly Button _calculate = new() { Content = "Рассчитать" };
     private readonly Button _remove = new() { Content = "Удалить" };
     private CancellationTokenSource? _pending;
     private string _resultStatus = WorkPlaneName;
     private readonly TextBox _height = new() { Text = 2.8.ToString(), Width = 72 };
 
-    private readonly EditorScene _scene = new(new Room(8, 6),
-    [
-        new(new Vector2(2, 2), Photometry.Sample),
-        new(new Vector2(6, 2), Photometry.Sample),
-        new(new Vector2(4, 4), Photometry.Sample)
-    ]);
+    private readonly EditorScene _scene;
 
     private readonly CheckBox _snapGrid = new() { Content = "Сетка 0,25 м", IsChecked = true };
     private readonly CheckBox _snapGeometry = new() { Content = "Точки геометрии", IsChecked = true };
@@ -49,8 +49,14 @@ internal sealed partial class EditorWindow : Window
     internal bool EditsGeometry => _workMode.SelectedIndex == 0;
     internal bool EditsLuminaires => _workMode.SelectedIndex == 1;
 
-    public EditorWindow(IProjectFile projectFile, LuminaireCatalogViewModel catalog)
+    public EditorWindow(IProjectFile projectFile, LuminaireCatalogViewModel catalog, IRayVisibilityFactory? visibilityFactory = null)
     {
+        _scene = new EditorScene(new Room(8, 6),
+        [
+            new(new Vector2(2, 2), Photometry.Sample),
+            new(new Vector2(6, 2), Photometry.Sample),
+            new(new Vector2(4, 4), Photometry.Sample)
+        ], visibilityFactory);
         _projectFile = projectFile;
         _catalog = catalog;
         UpdateProjectTitle();
@@ -201,9 +207,15 @@ internal sealed partial class EditorWindow : Window
         Grid.SetColumnSpan(menu, 3);
         Grid.SetRow(toolsPane, 1);
         Grid.SetRowSpan(toolsPane, 2);
-        Grid.SetRow(_calculate, 1);
-        Grid.SetColumn(_calculate, 1);
-        _calculate.HorizontalAlignment = HorizontalAlignment.Right;
+        _calculationPhase.Name = "CalculationPhase";
+        _calculationPhase.VerticalAlignment = VerticalAlignment.Center;
+        var calculationTools = new StackPanel
+        {
+            Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
+            Children = { _calculationPhase, _calculationProgress, _calculate }
+        };
+        Grid.SetRow(calculationTools, 1);
+        Grid.SetColumn(calculationTools, 1);
         Grid.SetRow(_viewport, 2);
         Grid.SetColumn(_viewport, 1);
         Grid.SetRow(footer, 3);
@@ -213,7 +225,7 @@ internal sealed partial class EditorWindow : Window
         layout.Children.Add(menu);
         Grid.SetColumnSpan(footer, 3);
         layout.Children.Add(toolsPane);
-        layout.Children.Add(_calculate);
+        layout.Children.Add(calculationTools);
         layout.Children.Add(_viewport);
         layout.Children.Add(_placementPane);
         layout.Children.Add(footer);
@@ -332,18 +344,30 @@ internal sealed partial class EditorWindow : Window
     {
         if (_pending is not null)
         {
-            _pending.Cancel();
+            CancelCalculation();
             return;
         }
 
         using var cancellation = new CancellationTokenSource();
         _pending = cancellation;
-        _calculate.Content = "Отменить";
-        _status.Text = "Расчёт освещённости…";
+        _calculate.Content = "Отменить расчёт";
+        _calculationPhase.Text = "Подготовка сцены…";
+        _calculationProgress.IsIndeterminate = true;
+        _calculationProgress.Value = 0;
+        _calculationProgress.IsVisible = true;
         var revision = _scene.Revision;
+        var progress = new Progress<int>(percent =>
+        {
+            if (_pending != cancellation || cancellation.IsCancellationRequested || revision != _scene.Revision)
+                return;
+
+            _calculationProgress.IsIndeterminate = false;
+            _calculationProgress.Value = percent;
+            _calculationPhase.Text = $"Расчёт · {percent}%";
+        });
         try
         {
-            var result = await _scene.CalculateAsync(cancellation.Token);
+            var result = await _scene.CalculateAsync(cancellation.Token, progress);
             if (result is null || revision != _scene.Revision || cancellation.IsCancellationRequested)
                 return;
 
@@ -353,20 +377,39 @@ internal sealed partial class EditorWindow : Window
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
         }
+        catch (RayVisibilityException error)
+        {
+            if (revision == _scene.Revision)
+                _resultStatus = error.Message;
+        }
         finally
         {
             if (revision == _scene.Revision && cancellation.IsCancellationRequested)
                 _resultStatus = "Расчёт отменён";
             _pending = null;
             _calculate.Content = "Рассчитать";
+            _calculate.IsEnabled = true;
+            _calculationPhase.Text = "";
+            _calculationProgress.IsVisible = false;
+            _calculationProgress.IsIndeterminate = false;
             Refresh();
         }
+    }
+
+    private void CancelCalculation()
+    {
+        if (_pending is not { IsCancellationRequested: false } cancellation)
+            return;
+
+        cancellation.Cancel();
+        _calculate.IsEnabled = false;
+        _calculationPhase.Text = "Отмена…";
     }
 
     private void SceneChanged()
     {
         UpdateProjectTitle();
-        _pending?.Cancel();
+        CancelCalculation();
         _resultStatus = "Сцена изменена · запустите расчёт";
         Refresh();
     }

@@ -1,0 +1,159 @@
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Interactivity;
+using Avalonia.VisualTree;
+using IlluminariumNG.Adapters.Desktop;
+using IlluminariumNG.Adapters.Files;
+using IlluminariumNG.Application;
+using IlluminariumNG.Domain;
+using NUnit.Framework;
+
+namespace IlluminariumNG.Tests;
+
+public class CalculationProgressTests
+{
+    [Test]
+    public void ReportsEachPercentageOnceIncludingOutsideCells()
+    {
+        var room = new Room(8, 6);
+        var grid = CalculationGrid.WorkPlane(room) with { Origin = new(-4, 0, Room.WorkHeight) };
+        var values = new List<int>();
+        var result = Illuminance.Calculate(room, [], grid, default, progress: new InlineProgress(values.Add));
+        Assert.That(values, Is.EqualTo(Enumerable.Range(0, 101)));
+        Assert.That(result[0, 0], Is.NaN);
+    }
+
+    [Test]
+    public void CancellationStopsProgressBeforeCompletion()
+    {
+        using var cancellation = new CancellationTokenSource();
+        var room = new Room(8, 6);
+        var values = new List<int>();
+        var progress = new InlineProgress(value =>
+        {
+            values.Add(value);
+            if (value == 35)
+                cancellation.Cancel();
+        });
+        Assert.That(() => Illuminance.Calculate(room, [], CalculationGrid.WorkPlane(room), cancellation.Token, progress: progress),
+            Throws.TypeOf<OperationCanceledException>());
+        Assert.That(values, Is.EqualTo(Enumerable.Range(0, 36)));
+    }
+
+    [TestCase(false, false)]
+    [TestCase(true, false)]
+    [TestCase(false, true)]
+    public async Task EditorCanCancelAtEitherPhaseAndKeepOnlyTheCurrentMap(bool duringPreparation, bool editScene)
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessEditorApp));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await session.Dispatch(async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory();
+            var factory = new PausingFactory();
+            var window = new EditorWindow(new JsonProjectFile(),
+                new LuminaireCatalogViewModel(new SqliteLuminaireCatalog(Path.Combine(directory.FullName, "catalog.db"))), factory);
+            window.Show();
+            try
+            {
+                var button = window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Рассчитать"));
+                var bar = window.GetVisualDescendants().OfType<ProgressBar>().Single(b => b.Name == "CalculationProgress");
+                var phase = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "CalculationPhase");
+                void Click(Button control) => control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                async Task WaitFor(Func<bool> condition)
+                {
+                    while (!condition())
+                        await Task.Delay(5, timeout.Token);
+                }
+
+                Click(button);
+                await WaitFor(() => window.Result is not null && Equals(button.Content, "Рассчитать"));
+                var previous = window.Result;
+                factory.Pause = duringPreparation ? Phase.Preparing : Phase.Calculating;
+                Click(button);
+                Assert.That(bar.IsVisible, Is.True);
+                Assert.That(bar.IsIndeterminate, Is.True);
+                Assert.That(phase.Text, Is.EqualTo("Подготовка сцены…"));
+
+                if (!duringPreparation)
+                    await WaitFor(() => !bar.IsIndeterminate && bar.Value > 0);
+
+                if (!duringPreparation)
+                {
+                    var viewport = ((Grid)window.Content!).Children.OfType<TabControl>().Single();
+                    viewport.SelectedIndex = 1;
+                    Assert.That(viewport.SelectedIndex, Is.EqualTo(1));
+                }
+
+                if (editScene)
+                {
+                    window.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsEffectivelyVisible).Text = "3";
+                    Click(window.GetVisualDescendants().OfType<Button>()
+                        .Single(b => Equals(b.Content, "Задать высоту")));
+                }
+                else
+                    Click(button);
+                Assert.That(phase.Text, Is.EqualTo("Отмена…"));
+                Assert.That(button.IsEnabled, Is.False);
+                await WaitFor(() => Equals(button.Content, "Рассчитать"));
+                Assert.That(bar.IsVisible, Is.False);
+                Assert.That(window.Result, Is.SameAs(editScene ? null : previous));
+                Assert.That(phase.Text, Is.Empty);
+                var status = editScene ? "Сцена изменена · запустите расчёт" : "Расчёт отменён";
+                Assert.That(window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == status), Is.True);
+
+                factory.Pause = Phase.None;
+                Click(button);
+                await WaitFor(() => window.Result is not null && !ReferenceEquals(window.Result, previous));
+                Assert.That(bar.IsVisible, Is.False);
+                return true;
+            }
+            finally
+            {
+                window.Hide();
+                directory.Delete(true);
+            }
+        }, timeout.Token);
+    }
+
+    private sealed class InlineProgress(Action<int> report) : IProgress<int>
+    {
+        public void Report(int value) => report(value);
+    }
+
+    private enum Phase { None, Preparing, Calculating }
+
+    private sealed class PausingFactory : IRayVisibilityFactory
+    {
+        public Phase Pause { get; set; }
+
+        public IRayVisibility Create(Room room, IReadOnlyList<InteriorElement> elements,
+            CancellationToken cancellation = default)
+        {
+            if (Pause == Phase.Preparing)
+                WaitForCancellation(cancellation);
+            return new PausingVisibility(Pause == Phase.Calculating, cancellation);
+        }
+    }
+
+    private sealed class PausingVisibility(bool pause, CancellationToken cancellation) : IRayVisibility
+    {
+        private int _rays;
+
+        public bool IsBlocked(ScenePoint source, ScenePoint target)
+        {
+            if (pause && ++_rays == 200)
+                WaitForCancellation(cancellation);
+            return false;
+        }
+
+        public void Dispose() { }
+    }
+
+    private static void WaitForCancellation(CancellationToken cancellation)
+    {
+        if (!cancellation.WaitHandle.WaitOne(TimeSpan.FromSeconds(5)))
+            throw new TimeoutException();
+        cancellation.ThrowIfCancellationRequested();
+    }
+}
