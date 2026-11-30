@@ -44,6 +44,9 @@ internal sealed partial class EditorWindow : Window
     private readonly IProjectFile _projectFile;
 
     private readonly TabControl _viewport;
+    private readonly TabControl _workMode = new() { Name = "WorkMode" };
+
+    internal bool EditsLuminaires => _workMode.SelectedIndex == 1;
 
     public EditorWindow(IProjectFile projectFile, LuminaireCatalogViewModel catalog)
     {
@@ -65,12 +68,12 @@ internal sealed partial class EditorWindow : Window
                 new TabItem
                 {
                     Header = "Вид сверху",
-                    Content = ViewPanel("Перетащите светильник или выберите инструмент редактора", _plan)
+                    Content = ViewPanel("Выберите объект или инструмент активного режима", _plan)
                 },
                 new TabItem
                 {
                     Header = "3D",
-                    Content = ViewPanel("Фон — камера · ручки В — высота, А — азимут, Н — наклон, К — крен", _orbit)
+                    Content = ViewPanel("Перетащите фон для вращения камеры. В режиме «Светильники» доступны ручки высоты и ориентации.", _orbit)
                 }
             },
             SelectedIndex = 0
@@ -100,22 +103,27 @@ internal sealed partial class EditorWindow : Window
         };
         var accept = new Button { Content = "Замкнуть" };
         accept.Click += (_, _) => _plan.AcceptOutline();
-        var cancel = new Button { Content = "Выйти из режима" };
+        var cancel = new Button { Content = "Отменить инструмент" };
         cancel.Click += (_, _) =>
         {
-            _plan.CancelOutline();
-            _plan.CancelInterior();
-            _plan.CancelLightPlacement();
+            CancelPlanTool();
             Refresh();
         };
         var setHeight = new Button { Content = "Задать высоту" };
         setHeight.Click += (_, _) => ApplyOutline(Room.Vertices);
-        var outlineToolbar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        foreach (var control in new Control[] { draw, edit, accept, cancel, Label("Высота, м", 12, Muted), _height, setHeight })
-            outlineToolbar.Children.Add(control);
+        var outlineToolbar = new WrapPanel
+        {
+            ItemSpacing = 6, LineSpacing = 6,
+            Children = { draw, edit, accept }
+        };
+        var roomHeight = new WrapPanel
+        {
+            ItemSpacing = 6, LineSpacing = 6,
+            Children = { Label("Высота, м", 12, Muted), _height, setHeight }
+        };
 
-        var add = new Button { Content = "Добавить" };
-        add.Click += (_, _) => AddLight(Photometry.Sample);
+        var add = new Button { Content = "Добавить…" };
+        add.Click += async (_, _) => await RunFileAction(OpenCatalog);
         _remove.Click += (_, _) =>
         {
             if (Selected < 0)
@@ -126,28 +134,56 @@ internal sealed partial class EditorWindow : Window
         };
         _calculate.Click += async (_, _) => await Calculate();
 
-        var toolbar = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
-        foreach (var control in new[] { add, _remove, _calculate })
-        {
-            control.VerticalAlignment = VerticalAlignment.Bottom;
-            toolbar.Children.Add(control);
-        }
-
         var editMenu = new MenuItem { Header = "Правка", ItemsSource = new[] { _undo } };
-        var menu = new Menu { ItemsSource = new[] { FileMenu(), editMenu } };
+        var menu = new Menu { ItemsSource = new[] { FileMenu(), editMenu, CatalogMenuItem() } };
         _undo.Click += (_, _) => UndoEdit();
-        var header = new StackPanel { Spacing = 8 };
-        header.Children.Add(outlineToolbar);
-        var snapping = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-        snapping.Children.Add(_snapGrid);
-        snapping.Children.Add(_snapGeometry);
+
+        var commonTools = new StackPanel
+        {
+            Spacing = 4,
+            Children = { _snapGrid, _snapGeometry, cancel }
+        };
         _snapGrid.IsCheckedChanged += (_, _) => { _plan.ClearSnapPreview(); _plan.InvalidateVisual(); };
         _snapGeometry.IsCheckedChanged += (_, _) => _plan.ClearSnapPreview();
-        header.Children.Add(snapping);
-        header.Children.Add(InteriorToolbar());
-        header.Children.Add(toolbar);
-        header.Children.Add(CatalogToolbar());
-        header.Children.Add(PlacementToolbar());
+
+        _workMode.Items.Add(ToolTab("Геометрия",
+            Label("Контур помещения", 14, Brushes.White, FontWeight.SemiBold),
+            outlineToolbar, roomHeight,
+            Label("Элементы помещения", 14, Brushes.White, FontWeight.SemiBold),
+            InteriorToolbar()));
+        _workMode.Items.Add(ToolTab("Светильники",
+            Label("Расстановка", 14, Brushes.White, FontWeight.SemiBold),
+            new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { add, _remove } }));
+        _placementPane = BuildPlacementPane();
+        _workMode.SelectedIndex = 0;
+        _workMode.SelectionChanged += (_, args) =>
+        {
+            if (args.Source != _workMode)
+                return;
+
+            _plan.StopInteraction();
+            _orbit.StopInteraction();
+            CancelPlanTool();
+            SelectInterior(null);
+            Select(-1);
+        };
+
+        var toolsLayout = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8 };
+        Grid.SetRow(commonTools, 1);
+        toolsLayout.Children.Add(_workMode);
+        toolsLayout.Children.Add(commonTools);
+        var toolsPane = new Border
+        {
+            Name = "ToolsPane",
+            Margin = new Thickness(0, 0, 12, 0),
+            Padding = new Thickness(10),
+            CornerRadius = new CornerRadius(8),
+            Background = Brush.Parse("#162230"),
+            BorderBrush = Brush.Parse("#2A3B4B"),
+            BorderThickness = new Thickness(1),
+            Child = toolsLayout
+        };
+
         var footer = new Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto"), ColumnSpacing = 12 };
         Grid.SetColumn(_selection, 1);
         footer.Children.Add(_status);
@@ -155,33 +191,47 @@ internal sealed partial class EditorWindow : Window
         var layout = new Grid
         {
             RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"),
-            RowSpacing = 10,
+            ColumnDefinitions = new ColumnDefinitions("312,*,Auto"),
+            RowSpacing = 8,
             Margin = new Thickness(16, 6, 16, 12)
         };
-        Grid.SetRow(header, 1);
+        Grid.SetColumnSpan(menu, 3);
+        Grid.SetRow(toolsPane, 1);
+        Grid.SetRowSpan(toolsPane, 2);
+        Grid.SetRow(_calculate, 1);
+        Grid.SetColumn(_calculate, 1);
+        _calculate.HorizontalAlignment = HorizontalAlignment.Right;
         Grid.SetRow(_viewport, 2);
+        Grid.SetColumn(_viewport, 1);
         Grid.SetRow(footer, 3);
+        Grid.SetRow(_placementPane, 1);
+        Grid.SetRowSpan(_placementPane, 2);
+        Grid.SetColumn(_placementPane, 2);
         layout.Children.Add(menu);
-        layout.Children.Add(header);
+        Grid.SetColumnSpan(footer, 3);
+        layout.Children.Add(toolsPane);
+        layout.Children.Add(_calculate);
         layout.Children.Add(_viewport);
+        layout.Children.Add(_placementPane);
         layout.Children.Add(footer);
         Content = layout;
         AddHandler(KeyDownEvent, UndoKeyDown, RoutingStrategies.Tunnel);
-        Opened += async (_, _) => await RunCatalogAction(async () =>
-        {
-            await _catalog.Load();
-            RefreshCatalog();
-        });
         Closing += OnProjectClosing;
         Closed += (_, _) => _pending?.Cancel();
         Refresh();
     }
 
-    public void BeginLightGesture() => _scene.BeginGesture();
+    public void BeginLightGesture()
+    {
+        _lightGestureActive = true;
+        _scene.BeginGesture();
+    }
 
     public void EndLightGesture()
     {
         _scene.EndGesture();
+        _lightGestureActive = false;
+        RefreshPlacementFields();
         UpdateProjectTitle();
         RefreshUndo();
     }
@@ -203,6 +253,13 @@ internal sealed partial class EditorWindow : Window
         e.Handled = true;
     }
 
+    private void CancelPlanTool()
+    {
+        _plan.CancelOutline();
+        _plan.CancelInterior();
+        _plan.CancelLightPlacement();
+    }
+
     private void UndoEdit()
     {
         if (_orbit.CancelPlacementDrag())
@@ -211,9 +268,7 @@ internal sealed partial class EditorWindow : Window
         if (_plan.HasDraft)
         {
             _plan.StopInteraction();
-            _plan.CancelOutline();
-            _plan.CancelInterior();
-            _plan.CancelLightPlacement();
+            CancelPlanTool();
             Refresh();
             return;
         }
@@ -267,18 +322,6 @@ internal sealed partial class EditorWindow : Window
         if (revision != _scene.Revision)
             SceneChanged();
         return true;
-    }
-
-    private void AddLight(Photometry distribution)
-    {
-        if (!_scene.TryAddLight(distribution))
-        {
-            _status.Text = "Координаты помещения слишком точны для размещения светильника.";
-            return;
-        }
-
-        Selected = Lights.Count - 1;
-        SceneChanged();
     }
 
     private async Task Calculate()
@@ -337,10 +380,20 @@ internal sealed partial class EditorWindow : Window
         _orbit.InvalidateVisual();
     }
 
+    private static TabItem ToolTab(string title, params Control[] controls)
+    {
+        var tools = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 8, 8) };
+        foreach (var control in controls)
+            tools.Children.Add(control);
+
+        return new TabItem { Header = title, Content = new ScrollViewer { Content = tools } };
+    }
+
     private static Border ViewPanel(string hint, SceneView view)
     {
         var heading = Label(hint, 12, Muted);
         heading.Margin = new Thickness(14, 8);
+        heading.TextWrapping = TextWrapping.Wrap;
         var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
         Grid.SetRow(view, 1);
         layout.Children.Add(heading);

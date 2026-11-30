@@ -35,7 +35,7 @@ public class EditorMenuTests
                 await WaitForEditor();
                 var menu = layout.Children.OfType<Menu>().Single();
                 var groups = menu.Items.Cast<MenuItem>().ToArray();
-                Assert.That(groups.Select(item => item.Header), Is.EqualTo(new[] { "Файл", "Правка" }));
+                Assert.That(groups.Select(item => item.Header), Is.EqualTo(new[] { "Файл", "Правка", "Каталог…" }));
                 Assert.That(Grid.GetRow(menu), Is.Zero);
                 var file = groups[0].Items.Cast<MenuItem>().ToArray();
                 Assert.That(file.Select(item => item.Header),
@@ -47,10 +47,12 @@ public class EditorMenuTests
                 Assert.That(layout.Children.Single(child => Grid.GetRow(child) == 2)
                     .GetVisualDescendants().OfType<SceneView>().Count(), Is.EqualTo(1));
 
-                var add = window.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Добавить"));
-                var input = window.GetVisualDescendants().OfType<TextBox>().First();
-                var lightCount = window.Lights.Count;
-                add.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var setHeight = window.GetVisualDescendants().OfType<Button>()
+                    .Single(button => Equals(button.Content, "Задать высоту"));
+                var input = window.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsEffectivelyVisible);
+                var originalHeight = window.Room.Height;
+                input.Text = "3";
+                setHeight.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.That(undo.IsEnabled, Is.True);
                 var modifier = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
                 void PressUndo(InputElement target) => target.RaiseEvent(new KeyEventArgs
@@ -58,9 +60,9 @@ public class EditorMenuTests
                     RoutedEvent = InputElement.KeyDownEvent, Key = Key.Z, KeyModifiers = modifier
                 });
                 PressUndo(input);
-                Assert.That(window.Lights, Has.Count.EqualTo(lightCount + 1));
+                Assert.That(window.Room.Height, Is.EqualTo(3));
                 PressUndo(window);
-                Assert.That(window.Lights, Has.Count.EqualTo(lightCount));
+                Assert.That(window.Room.Height, Is.EqualTo(originalHeight));
                 Assert.That(undo.IsEnabled, Is.False);
 
                 return true;

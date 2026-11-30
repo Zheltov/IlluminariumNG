@@ -237,33 +237,33 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
             return;
         }
 
-        if (orbitView && BeginPlacementDrag(e, point))
-            return;
-
-        var hit = LightDrawOrder().Reverse()
-            .FirstOrDefault(index => WithinMarker(Marker(editor.Lights[index]), point), -1);
-        if (!orbitView)
+        if (!orbitView && !editor.EditsLuminaires)
         {
-            var element = hit < 0 ? InteriorHit(point) : null;
-            editor.SelectInterior(element);
-            if (element is not null)
+            editor.SelectInterior(InteriorHit(point));
+            e.Handled = true;
+            return;
+        }
+
+        var hit = -1;
+        if (editor.EditsLuminaires)
+        {
+            if (orbitView && BeginPlacementDrag(e, point))
+                return;
+
+            hit = LightDrawOrder().Reverse()
+                .FirstOrDefault(index => WithinMarker(Marker(editor.Lights[index]), point), -1);
+            if (hit < 0 && !orbitView)
             {
                 editor.Select(-1);
-                e.Handled = true;
                 return;
             }
-        }
-        if (hit < 0 && !orbitView)
-        {
-            editor.Select(-1);
-            return;
         }
 
         _dragLight = hit >= 0;
         if (_dragLight)
         {
-            editor.Select(hit);
             editor.BeginLightGesture();
+            editor.Select(hit);
             _dragOffset = editor.Lights[hit].Position - Unproject(point, editor.Lights[hit].Placement.HeightIn(editor.Room));
         }
 

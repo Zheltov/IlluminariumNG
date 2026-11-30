@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 using IlluminariumNG.Adapters.Desktop;
 using IlluminariumNG.Adapters.Files;
@@ -34,11 +35,15 @@ public class LuminaireManipulatorTests
                 while (!((Control)window.Content!).IsEnabled)
                     await Task.Delay(5, timeout.Token);
 
-                window.Select(0);
+                var mode = window.GetVisualDescendants().OfType<TabControl>().Single(tab => tab.Name == "WorkMode");
+                mode.SelectedIndex = 1;
+                window.UpdateLayout();
                 var viewport = ((Grid)window.Content!).Children.OfType<TabControl>().Single();
                 viewport.SelectedIndex = 1;
                 window.UpdateLayout();
                 var orbit = viewport.GetVisualDescendants().OfType<SceneView>().Single();
+                window.Select(0);
+                window.UpdateLayout();
                 var heightField = window.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "LuminaireHeight");
                 var rollField = window.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "LuminaireRoll");
                 var menu = ((Grid)window.Content!).Children.OfType<Menu>().Single();
@@ -111,6 +116,22 @@ public class LuminaireManipulatorTests
                 viewport.SelectedIndex = 1;
                 window.UpdateLayout();
 
+                start = Handle(LuminaireHandle.Roll);
+                rolled = start + orbit.HandleMotion(original, LuminaireHandle.Roll) * 30;
+                window.MouseDown(start, MouseButton.Left);
+                window.MouseMove(rolled, RawInputModifiers.LeftMouseButton);
+                Assert.That(double.Parse(rollField.Text!), Is.EqualTo(30).Within(2));
+                mode.SelectedIndex = 0;
+                window.UpdateLayout();
+                window.MouseUp(rolled, MouseButton.Left);
+                Assert.That(viewport.SelectedIndex, Is.EqualTo(1));
+                Assert.That(window.Selected, Is.EqualTo(-1));
+                Assert.That(window.Lights[0], Is.SameAs(original));
+                Assert.That(undo.IsEnabled, Is.False);
+                mode.SelectedIndex = 1;
+                window.UpdateLayout();
+                window.Select(0);
+
 
                 start = Handle(LuminaireHandle.Roll);
                 window.MouseDown(start, MouseButton.Left);
@@ -159,41 +180,109 @@ public class LuminaireManipulatorTests
             var iesPath = Path.Combine(directory.FullName, "model.ies");
             var catalogPath = Path.Combine(directory.FullName, "catalog.db");
             await File.WriteAllTextAsync(iesPath, IesPhotometryReaderTests.PhotometricData, timeout.Token);
-            var parsed = IesPhotometryReader.ParseModel(await File.ReadAllTextAsync(iesPath, timeout.Token), "model.ies");
             var catalog = new LuminaireCatalogViewModel(new SqliteLuminaireCatalog(catalogPath));
-            await catalog.Import(parsed.Name, parsed.Manufacturer, parsed.Distribution);
             var adapter = new JsonProjectFile();
             var window = new EditorWindow(adapter, catalog);
             window.Show();
             try
             {
-                while (!((Control)window.Content!).IsEnabled)
-                    await Task.Delay(5, timeout.Token);
-
-                var viewport = ((Grid)window.Content!).Children.OfType<TabControl>().Single();
-                var place = window.GetVisualDescendants().OfType<Button>()
-                    .Single(button => Equals(button.Content, "Разместить на плане"));
-                var apply = window.GetVisualDescendants().OfType<Button>()
-                    .Single(button => Equals(button.Content, "Применить"));
+                var layout = (Grid)window.Content!;
+                var mode = window.GetVisualDescendants().OfType<TabControl>().Single(tab => tab.Name == "WorkMode");
+                var viewport = layout.Children.OfType<TabControl>().Single();
+                var menu = layout.Children.OfType<Menu>().Single();
+                var catalogItem = menu.Items.Cast<MenuItem>().Single(item => Equals(item.Header, "Каталог…"));
                 var calculate = window.GetVisualDescendants().OfType<Button>()
                     .Single(button => Equals(button.Content, "Рассчитать"));
-                var roll = window.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "LuminaireRoll");
-                var height = window.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "LuminaireHeight");
-                var ceiling = window.GetVisualDescendants().OfType<CheckBox>()
-                    .Single(box => Equals(box.Content, "У потолка"));
+
+                async Task<LuminaireCatalogWindow> OpenCatalog(Control trigger)
+                {
+                    var point = trigger.TranslatePoint(
+                        new Point(trigger.Bounds.Width / 2, trigger.Bounds.Height / 2), window)!.Value;
+                    window.MouseDown(point, MouseButton.Left);
+                    window.MouseUp(point, MouseButton.Left);
+                    while (!window.OwnedWindows.OfType<LuminaireCatalogWindow>().Any())
+                        await Task.Delay(5, timeout.Token);
+
+                    return window.OwnedWindows.OfType<LuminaireCatalogWindow>().Single();
+                }
+
+                async Task InvokeCatalogCommand(LuminaireCatalogWindow dialog, string label)
+                {
+                    dialog.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, label))
+                        .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    while (!layout.IsEnabled)
+                        await Task.Delay(5, timeout.Token);
+                }
+
+                viewport.SelectedIndex = 1;
+                var originalLights = window.Lights.ToArray();
+                var dialog = await OpenCatalog(catalogItem);
+                var search = dialog.GetVisualDescendants().OfType<TextBox>().Single();
+                var models = dialog.GetVisualDescendants().OfType<ListBox>().Single();
+                Assert.That(models.Items, Is.Empty);
+                await using (var ies = File.OpenRead(iesPath))
+                    await dialog.ImportPhotometry(ies, Path.GetFileName(iesPath));
+                var imported = (CatalogModel)models.Items.Cast<object>().Single();
+                Assert.That(models.SelectedItem, Is.SameAs(imported));
+                search.Text = "несуществующая модель";
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Assert.That(models.Items, Is.Empty);
+                Assert.That(dialog.GetVisualDescendants().OfType<Button>()
+                    .Single(button => Equals(button.Content, "Разместить на плане")).IsEnabled, Is.False);
+                search.Text = (string.IsNullOrEmpty(imported.Manufacturer) ? imported.Name : imported.Manufacturer).ToUpperInvariant();
+                await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
+                Assert.That(models.Items.Cast<CatalogModel>().Single(), Is.SameAs(imported));
+                models.SelectedItem = imported;
+                await InvokeCatalogCommand(dialog, "Закрыть");
+                Assert.That(window.OwnedWindows, Is.Empty);
+                Assert.That(mode.SelectedIndex, Is.Zero);
+                Assert.That(viewport.SelectedIndex, Is.EqualTo(1));
+                Assert.That(window.Lights, Is.EqualTo(originalLights));
+
+                dialog = await OpenCatalog(catalogItem);
+                await InvokeCatalogCommand(dialog, "Разместить на плане");
+                Assert.That(mode.SelectedIndex, Is.EqualTo(1));
+                Assert.That(viewport.SelectedIndex, Is.Zero);
+                window.UpdateLayout();
+                var placementPlan = viewport.GetVisualDescendants().OfType<SceneView>().Single();
+                Assert.That(placementPlan.HasDraft, Is.True);
+                Assert.That(window.Lights, Is.EqualTo(originalLights));
+                mode.SelectedIndex = 0;
+                mode.SelectedIndex = 1;
+                Assert.That(placementPlan.HasDraft, Is.False);
+
+                viewport.SelectedIndex = 1;
+                window.UpdateLayout();
+                var add = window.GetVisualDescendants().OfType<Button>()
+                    .Single(button => Equals(button.Content, "Добавить…"));
+                dialog = await OpenCatalog(add);
+                Assert.That(window.Lights, Is.EqualTo(originalLights));
+                await InvokeCatalogCommand(dialog, "Закрыть");
+                Assert.That(viewport.SelectedIndex, Is.EqualTo(1));
+                Assert.That(window.Lights, Is.EqualTo(originalLights));
+
                 var initialCount = window.Lights.Count;
                 for (var index = 0; index < 2; index++)
                 {
                     viewport.SelectedIndex = 1;
-                    place.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    dialog = await OpenCatalog(add);
+                    await InvokeCatalogCommand(dialog, "Разместить на плане");
                     Assert.That(viewport.SelectedIndex, Is.Zero);
+                    Assert.That(window.Lights, Has.Count.EqualTo(initialCount + index));
                     window.UpdateLayout();
                     var plan = viewport.GetVisualDescendants().OfType<SceneView>().Single();
                     var point = plan.TranslatePoint(plan.Marker(window.Lights[index]), window)!.Value;
                     window.MouseDown(point, MouseButton.Left);
                     window.MouseUp(point, MouseButton.Left);
                     Assert.That(window.Selected, Is.EqualTo(initialCount + index));
+                    window.UpdateLayout();
 
+                    var apply = window.GetVisualDescendants().OfType<Button>()
+                        .Single(button => Equals(button.Content, "Применить"));
+                    var roll = window.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "LuminaireRoll");
+                    var height = window.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "LuminaireHeight");
+                    var ceiling = window.GetVisualDescendants().OfType<CheckBox>()
+                        .Single(box => Equals(box.Content, "У потолка"));
                     ceiling.IsChecked = false;
                     height.Text = (index + 1).ToString();
                     roll.Text = (30 + index * 45).ToString();

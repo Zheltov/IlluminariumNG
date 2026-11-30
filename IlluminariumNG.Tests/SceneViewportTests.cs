@@ -49,13 +49,60 @@ public class SceneViewportTests
                     Assert.That(viewport.SelectedIndex, Is.EqualTo(index));
                 }
 
-                void RunTool(string label) => window.GetVisualDescendants().OfType<Button>()
-                    .Single(button => Equals(button.Content, label)).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var mode = window.GetVisualDescendants().OfType<TabControl>().Single(tab => tab.Name == "WorkMode");
+                Assert.That(((TabItem)mode.SelectedItem!).Header, Is.EqualTo("Геометрия"));
+
+                Button? FindTool(string label) => window.GetVisualDescendants().OfType<Button>()
+                    .SingleOrDefault(button => Equals(button.Content, label));
+
+                Button Tool(string label) => FindTool(label)!;
+
+                var toolsPane = layout.Children.OfType<Border>().Single(border => border.Name == "ToolsPane");
+                Assert.That(toolsPane.Bounds.Right, Is.LessThan(viewport.Bounds.Left));
+                Assert.That(toolsPane.Bounds.Bottom, Is.EqualTo(viewport.Bounds.Bottom).Within(1));
+                Assert.That(((TabItem)mode.SelectedItem!).Content, Is.TypeOf<ScrollViewer>());
+
+                void RunTool(string label) => Tool(label).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
                 var plan = ActiveView();
                 var light = window.Lights[0];
                 Assert.That(plan.Bounds.Width, Is.GreaterThan(window.Bounds.Width / 2));
-                Click(plan.TranslatePoint(plan.Marker(light), window)!.Value);
+                Assert.That(Tool("Новый контур").IsEffectivelyVisible, Is.True);
+                Assert.That(FindTool("Добавить…"), Is.Null);
+                var geometryMarker = plan.TranslatePoint(plan.Marker(light), window)!.Value;
+                var dragEnd = geometryMarker + new Vector(45, 15);
+                window.MouseDown(geometryMarker, MouseButton.Left);
+                window.MouseMove(dragEnd, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(dragEnd, MouseButton.Left);
+                Assert.That(window.Selected, Is.EqualTo(-1));
+                Assert.That(window.Lights[0], Is.SameAs(light));
+                var lightsTab = (TabItem)mode.Items[1]!;
+                Click(lightsTab.TranslatePoint(new Point(lightsTab.Bounds.Width / 2, lightsTab.Bounds.Height / 2), window)!.Value);
+                window.UpdateLayout();
+                Assert.That(((TabItem)mode.SelectedItem!).Header, Is.EqualTo("Светильники"));
+                Assert.That(FindTool("Новый контур"), Is.Null);
+                Assert.That(Tool("Добавить…").IsEffectivelyVisible, Is.True);
+                Assert.That(Tool("Рассчитать").IsEffectivelyVisible, Is.True);
+                var pane = layout.Children.OfType<Border>().Single(border => border.Name == "LuminairePropertiesPane");
+                var fullWidth = plan.Bounds.Width;
+                Assert.That(pane.IsVisible, Is.False);
+                var marker = plan.TranslatePoint(plan.Marker(light), window)!.Value;
+                var destination = marker + new Vector(45, 0);
+                window.MouseDown(marker, MouseButton.Left);
+                window.UpdateLayout();
+                Assert.That(pane.IsVisible, Is.False);
+                Assert.That(plan.Bounds.Width, Is.EqualTo(fullWidth));
+                window.MouseMove(destination, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(destination, MouseButton.Left);
+                window.UpdateLayout();
+                Assert.That(window.Lights[0].Position.X, Is.GreaterThan(light.Position.X));
+                Assert.That(window.Lights[0].Position.Y, Is.EqualTo(light.Position.Y));
+                Assert.That(pane.IsVisible, Is.True);
+                Assert.That(pane.Bounds.Left, Is.GreaterThan(viewport.Bounds.Right));
+                Assert.That(pane.GetVisualDescendants().OfType<TextBlock>()
+                    .Any(text => text.Text == "Светильник 1"), Is.True);
+                Assert.That(plan.Bounds.Width, Is.LessThan(fullWidth));
+                light = window.Lights[0];
                 Assert.That(window.Selected, Is.Zero);
                 var unzoomed = plan.Marker(light);
                 window.MouseWheel(plan.TranslatePoint(unzoomed, window)!.Value, new Vector(0, 1), RawInputModifiers.None);
@@ -66,6 +113,7 @@ public class SceneViewportTests
                 Assert.That(window.Selected, Is.Zero);
                 var orbit = ActiveView();
                 Assert.That(orbit, Is.Not.SameAs(plan));
+                Assert.That(pane.IsVisible, Is.True);
                 var beforeRotation = orbit.Marker(light);
                 var start = orbit.TranslatePoint(new Point(20, 35), window)!.Value;
                 var finish = start + new Vector(90, 0);
@@ -86,11 +134,37 @@ public class SceneViewportTests
                 Assert.That(orbit.Marker(light), Is.EqualTo(orbitZoomed));
                 Assert.That(window.Selected, Is.Zero);
 
+                SelectTab(0);
+                Click(plan.TranslatePoint(new Point(12, 12), window)!.Value);
+                window.UpdateLayout();
+                Assert.That(pane.IsVisible, Is.False);
+                Assert.That(plan.Bounds.Width, Is.EqualTo(fullWidth));
+
+                SelectTab(1);
+                Click(orbit.TranslatePoint(orbit.Marker(light), window)!.Value);
+                window.UpdateLayout();
+                Assert.That(window.Selected, Is.Zero);
+                Assert.That(pane.IsVisible, Is.True);
+                RunTool("Удалить");
+                Assert.That(pane.IsVisible, Is.False);
+
                 while (window.Lights.Count > 0)
                 {
                     window.Select(0);
                     RunTool("Удалить");
                 }
+                mode.SelectedIndex = 0;
+                window.UpdateLayout();
+                Assert.That(viewport.SelectedIndex, Is.EqualTo(1));
+                Assert.That(window.Selected, Is.EqualTo(-1));
+                RunTool("Новый контур");
+                Assert.That(plan.HasDraft, Is.True);
+                mode.SelectedIndex = 1;
+                mode.SelectedIndex = 0;
+                Assert.That(plan.HasDraft, Is.False);
+                var menu = layout.Children.OfType<Menu>().Single();
+                var undo = ((MenuItem)menu.Items[1]!).Items.Cast<MenuItem>().Single();
+                Assert.That(undo.IsEnabled, Is.True, "Committed deletions stay in history");
                 RunTool("Новый контур");
                 window.UpdateLayout();
                 Assert.That(ActiveView(), Is.SameAs(plan));
@@ -111,6 +185,11 @@ public class SceneViewportTests
                     window.UpdateLayout();
                     Assert.That(ActiveView(), Is.SameAs(plan), tool);
                 }
+                window.Width = window.MinWidth;
+                window.Height = window.MinHeight;
+                window.UpdateLayout();
+                Assert.That(ActiveView().Bounds.Width, Is.GreaterThan(400));
+                Assert.That(ActiveView().Bounds.Height, Is.GreaterThan(250));
                 return true;
             }
             finally

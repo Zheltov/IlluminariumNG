@@ -1,34 +1,68 @@
 using System.Globalization;
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using IlluminariumNG.Domain;
 
 namespace IlluminariumNG.Adapters.Desktop;
 
 internal sealed partial class EditorWindow
 {
-    private readonly WrapPanel _placementFields = new() { ItemSpacing = 8, LineSpacing = 4, IsEnabled = false };
+    private readonly Border _placementPane;
+    private readonly TextBlock _placementTitle = Label("", 15, Brushes.White, FontWeight.SemiBold);
+    private bool _lightGestureActive;
     private readonly CheckBox _atCeiling = new() { Content = "У потолка" };
-    private readonly TextBox _lightHeight = new() { Name = "LuminaireHeight", Width = 70 };
-    private readonly TextBox _azimuth = new() { Width = 65 };
-    private readonly TextBox _tilt = new() { Width = 65 };
-    private readonly TextBox _roll = new() { Name = "LuminaireRoll", Width = 65 };
+    private readonly TextBox _lightHeight = new() { Name = "LuminaireHeight" };
+    private readonly TextBox _azimuth = new();
+    private readonly TextBox _tilt = new();
+    private readonly TextBox _roll = new() { Name = "LuminaireRoll" };
     private (int Index, LuminairePlacement Placement, double Height)? _shownPlacement;
 
-    private Control PlacementToolbar()
+    private Border BuildPlacementPane()
     {
         _atCeiling.IsCheckedChanged += (_, _) => _lightHeight.IsEnabled = _atCeiling.IsChecked != true;
         var apply = new Button { Content = "Применить" };
         apply.Click += (_, _) => ApplyPlacementFields();
-        foreach (var control in new Control[] { _atCeiling, Label("Высота, м", 12, Muted), _lightHeight,
-                     Label("Азимут, °", 12, Muted), _azimuth, Label("Наклон, °", 12, Muted), _tilt,
-                     Label("Крен, °", 12, Muted), _roll, apply })
+
+        var fields = new Grid
         {
-            control.VerticalAlignment = VerticalAlignment.Center;
-            _placementFields.Children.Add(control);
+            ColumnDefinitions = new ColumnDefinitions("*,86"),
+            ColumnSpacing = 8,
+            RowSpacing = 6
+        };
+        foreach (var (label, input) in new[]
+        {
+            ("Высота, м", _lightHeight), ("Азимут, °", _azimuth), ("Наклон, °", _tilt), ("Крен, °", _roll)
+        })
+        {
+            var row = fields.RowDefinitions.Count;
+            fields.RowDefinitions.Add(new RowDefinition(GridLength.Auto));
+            var caption = Label(label, 12, Muted);
+            caption.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetRow(caption, row);
+            Grid.SetRow(input, row);
+            Grid.SetColumn(input, 1);
+            fields.Children.Add(caption);
+            fields.Children.Add(input);
         }
 
-        return _placementFields;
+        return new Border
+        {
+            Name = "LuminairePropertiesPane",
+            IsVisible = false,
+            Width = 216,
+            Margin = new Thickness(12, 0, 0, 0),
+            Padding = new Thickness(12),
+            CornerRadius = new CornerRadius(8),
+            Background = Brush.Parse("#162230"),
+            BorderBrush = Brush.Parse("#2A3B4B"),
+            BorderThickness = new Thickness(1),
+            Child = new ScrollViewer
+            {
+                Content = new StackPanel { Spacing = 12, Children = { _placementTitle, _atCeiling, fields, apply } }
+            }
+        };
     }
 
     internal static bool TryReadPlacement(bool atCeiling, string? height, string? azimuth, string? tilt,
@@ -81,7 +115,10 @@ internal sealed partial class EditorWindow
 
     public void RefreshPlacementFields(LuminairePlacement? preview = null, bool force = false)
     {
-        _placementFields.IsEnabled = Selected >= 0;
+        if (!_lightGestureActive)
+            _placementPane.IsVisible = EditsLuminaires && Selected >= 0;
+
+        _placementTitle.Text = Selected < 0 ? "" : $"Светильник {Selected + 1}";
         if (Selected < 0)
         {
             if (_shownPlacement is not null)
