@@ -8,7 +8,7 @@ namespace IlluminariumNG.Adapters.Files;
 
 internal sealed class JsonProjectFile : IProjectFile
 {
-    private const int Version = 6;
+    private const int Version = 7;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true
@@ -16,7 +16,9 @@ internal sealed class JsonProjectFile : IProjectFile
 
     private sealed record LegacyProjectData(double Width, double Depth, LightData?[]? Lights);
     private sealed record ProjectData(int FormatVersion, double Height, VertexData?[]? Vertices, LightData?[]? Lights,
-        ElementData?[]? Elements);
+        ElementData?[]? Elements, SurfaceData?[]? Surfaces);
+    private sealed record SurfaceData(string? Name, double? X, double? Y, double? Z, double? Width,
+        double? Length, bool? IsVertical, double? Azimuth, double? Step);
     private sealed record ElementData(string? Type, double? Height, int? Wall = null,
         double? Offset = null, double? Width = null, double? Bottom = null,
         VertexData? Start = null, VertexData? End = null, OpeningData?[]? Openings = null);
@@ -49,6 +51,7 @@ internal sealed class JsonProjectFile : IProjectFile
         Room room;
         LightData?[]? lightData;
         InteriorElement[] elements = [];
+        CalculationSurface[] surfaces = [];
         switch (number)
         {
             case 1:
@@ -62,6 +65,7 @@ internal sealed class JsonProjectFile : IProjectFile
             case 3:
             case 4:
             case 5:
+            case 6:
             case Version:
                 var data = root.Deserialize<ProjectData>(JsonOptions)!;
                 if (data.Vertices is null || data.Vertices.Any(p => p?.X is null || p.Y is null))
@@ -83,6 +87,12 @@ internal sealed class JsonProjectFile : IProjectFile
                     if (error is not null)
                         throw new FormatException(error);
                 }
+                if (number == Version)
+                {
+                    if (data.Surfaces is null)
+                        throw new FormatException("В файле отсутствует список расчётных поверхностей.");
+                    surfaces = data.Surfaces.Select(ReadSurface).ToArray();
+                }
                 lightData = data.Lights;
                 break;
             default:
@@ -95,7 +105,23 @@ internal sealed class JsonProjectFile : IProjectFile
         var lights = new Luminaire[lightData.Length];
         for (var i = 0; i < lights.Length; i++)
             lights[i] = ReadLight(room, lightData[i], i + 1, number);
-        return new LightingProject(room, lights) { Elements = Array.AsReadOnly(elements) };
+        return new LightingProject(room, lights)
+        {
+            Elements = Array.AsReadOnly(elements),
+            Surfaces = Array.AsReadOnly(surfaces)
+        };
+    }
+
+    private static CalculationSurface ReadSurface(SurfaceData? data)
+    {
+        if (data is not { Name: string name, X: double x, Y: double y, Z: double z, Width: double width,
+            Length: double length, IsVertical: bool vertical, Azimuth: double azimuth, Step: double step })
+            throw new FormatException("Некорректное описание расчётной поверхности.");
+
+        var surface = new CalculationSurface(name, new(x, y, z), width, length, vertical, azimuth, step);
+        if (surface.Validate() is { } error)
+            throw new FormatException($"Расчётная поверхность «{name}». {error}");
+        return surface;
     }
 
     private static InteriorElement ReadElement(ElementData? data, bool readPartitionOpenings) => data switch
@@ -156,7 +182,7 @@ internal sealed class JsonProjectFile : IProjectFile
         }
 
         var placement = default(LuminairePlacement);
-        if (version == Version)
+        if (version >= 6)
         {
             if (data.Placement is not { Azimuth: double azimuth, Tilt: double tilt, Roll: double roll } pose)
                 throw new FormatException($"Отсутствуют параметры светильника {number}.");
@@ -176,8 +202,11 @@ internal sealed class JsonProjectFile : IProjectFile
             new PlacementData(light.Placement.Height, light.Placement.Azimuth, light.Placement.Tilt,
                 light.Placement.Roll))).ToArray();
         var vertices = project.Room.Vertices.Select(p => new VertexData(p.X, p.Y)).ToArray();
+        var surfaces = project.Surfaces.Select(surface => new SurfaceData(surface.Name, surface.Origin.X, surface.Origin.Y,
+            surface.Origin.Z, surface.Width, surface.Length, surface.IsVertical, surface.Azimuth, surface.Step)).ToArray();
         return JsonSerializer.SerializeAsync(stream,
-            new ProjectData(Version, project.Room.Height, vertices, lights, project.Elements.Select(WriteElement).ToArray()), JsonOptions);
+            new ProjectData(Version, project.Room.Height, vertices, lights,
+                project.Elements.Select(WriteElement).ToArray(), surfaces), JsonOptions);
     }
 
     public async Task SaveAsync(string path, LightingProject project)

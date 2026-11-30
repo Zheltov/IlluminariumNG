@@ -32,6 +32,25 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
     private Vector2 _dragOffset;
     private bool _dragLight;
 
+    private void DrawIlluminance(DrawingContext context, CalculationGrid grid, double[,] result)
+    {
+        Point ProjectCell(double column, double row)
+        {
+            var point = grid.At(column, row);
+            return Project(point.X, point.Y, orbitView ? point.Z : 0);
+        }
+
+        for (var y = 0; y < grid.Rows; y++)
+        for (var x = 0; x < grid.Columns; x++)
+        {
+            if (double.IsNaN(result[x, y]))
+                continue;
+            var band = (int)Math.Clamp(result[x, y] / 50, 0, Heat.Length - 1);
+            Polygon(context, Heat[band], null, ProjectCell(x, y), ProjectCell(x + 1, y),
+                ProjectCell(x + 1, y + 1), ProjectCell(x, y + 1));
+        }
+    }
+
     public override void Render(DrawingContext context)
     {
         var area = new Rect(Bounds.Size);
@@ -67,23 +86,15 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
             }
         }
 
-        if (editor.Result is { } result)
+        if (editor.Result is { } result && editor.ResultGrid is { } grid && (orbitView || !grid.IsVertical))
         {
-            var height = orbitView ? Room.WorkHeight : 0;
-            using var mapClip = context.PushGeometryClip(Shape(corners.Select(p => Project(p.X, p.Y, height)).ToArray()));
-            var dx = room.Width / Illuminance.Columns;
-            var dy = room.Depth / Illuminance.Rows;
-            for (var y = 0; y < Illuminance.Rows; y++)
-            for (var x = 0; x < Illuminance.Columns; x++)
+            if (grid.IsVertical)
+                DrawIlluminance(context, grid, result);
+            else
             {
-                if (double.IsNaN(result[x, y]))
-                    continue;
-                var band = (int)Math.Clamp(result[x, y] / 50, 0, Heat.Length - 1);
-                var left = room.MinX + x * dx;
-                var top = room.MinY + y * dy;
-                Polygon(context, Heat[band], null, Project(left, top, height),
-                    Project(left + dx, top, height), Project(left + dx, top + dy, height),
-                    Project(left, top + dy, height));
+                var height = orbitView ? grid.Origin.Z : 0;
+                using var mapClip = context.PushGeometryClip(Shape(corners.Select(p => Project(p.X, p.Y, height)).ToArray()));
+                DrawIlluminance(context, grid, result);
             }
         }
 
@@ -239,7 +250,8 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
 
         if (!orbitView && !editor.EditsLuminaires)
         {
-            editor.SelectInterior(InteriorHit(point));
+            if (editor.EditsGeometry)
+                editor.SelectInterior(InteriorHit(point));
             e.Handled = true;
             return;
         }

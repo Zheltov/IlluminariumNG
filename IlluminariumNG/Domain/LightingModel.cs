@@ -102,40 +102,41 @@ internal static class Illuminance
     public static double Mean(double[,] result) =>
         result.Cast<double>().Where(double.IsFinite).DefaultIfEmpty(double.NaN).Average();
 
-    public static double[,] Calculate(Room room, IReadOnlyList<Luminaire> lights, CancellationToken cancellation)
+    public static double[,] Calculate(Room room, IReadOnlyList<Luminaire> lights, CancellationToken cancellation) =>
+        Calculate(room, lights, CalculationGrid.WorkPlane(room), cancellation);
+
+    public static double[,] Calculate(Room room, IReadOnlyList<Luminaire> lights, CalculationGrid grid,
+        CancellationToken cancellation)
     {
-        var result = new double[Columns, Rows];
+        var result = new double[grid.Columns, grid.Rows];
         var sources = lights.Select(light => (
             light.Position, light.Distribution,
-            Height: light.Placement.HeightIn(room) - Room.WorkHeight,
+            Height: light.Placement.HeightIn(room),
             Rotation: new LuminaireRotation(light.Placement))).ToArray();
-        for (var y = 0; y < Rows; y++)
+        for (var y = 0; y < grid.Rows; y++)
+        for (var x = 0; x < grid.Columns; x++)
         {
             cancellation.ThrowIfCancellationRequested();
-            for (var x = 0; x < Columns; x++)
+            var point = grid.At(x + 0.5, y + 0.5);
+            if (point.Z < 0 || point.Z > room.Height || !room.Contains(new RoomPoint(point.X, point.Y)))
             {
-                var point = new RoomPoint(
-                    room.MinX + (x + 0.5) * room.Width / Columns,
-                    room.MinY + (y + 0.5) * room.Depth / Rows);
-                if (!room.Contains(point))
-                {
-                    result[x, y] = double.NaN;
+                result[x, y] = double.NaN;
+                continue;
+            }
+
+            foreach (var light in sources)
+            {
+                var dx = point.X - light.Position.X;
+                var dy = point.Y - light.Position.Y;
+                var dz = point.Z - light.Height;
+                var incidence = -(dx * grid.Normal.X + dy * grid.Normal.Y + dz * grid.Normal.Z);
+                if (incidence <= 0)
                     continue;
-                }
 
-                foreach (var light in sources)
-                {
-                    var dx = point.X - light.Position.X;
-                    var dy = point.Y - light.Position.Y;
-                    var height = light.Height;
-                    if (height <= 0)
-                        continue;
-
-                    var distance = Math.Sqrt(dx * dx + dy * dy + height * height);
-                    var cosine = height / distance;
-                    var (gamma, azimuth) = light.Rotation.LocalAngles(dx, dy, -height, distance);
-                    result[x, y] += light.Distribution.Intensity(gamma, azimuth) * cosine / (distance * distance);
-                }
+                var distance = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                var cosine = incidence / distance;
+                var (gamma, azimuth) = light.Rotation.LocalAngles(dx, dy, dz, distance);
+                result[x, y] += light.Distribution.Intensity(gamma, azimuth) * cosine / (distance * distance);
             }
         }
 

@@ -21,7 +21,7 @@ internal sealed partial class EditorWindow : Window
     private readonly Button _calculate = new() { Content = "Рассчитать" };
     private readonly Button _remove = new() { Content = "Удалить" };
     private CancellationTokenSource? _pending;
-    private string _resultStatus = "Расчётная плоскость · 0,8 м";
+    private string _resultStatus = WorkPlaneName;
     private readonly TextBox _height = new() { Text = 2.8.ToString(), Width = 72 };
 
     private readonly EditorScene _scene = new(new Room(8, 6),
@@ -46,6 +46,7 @@ internal sealed partial class EditorWindow : Window
     private readonly TabControl _viewport;
     private readonly TabControl _workMode = new() { Name = "WorkMode" };
 
+    internal bool EditsGeometry => _workMode.SelectedIndex == 0;
     internal bool EditsLuminaires => _workMode.SelectedIndex == 1;
 
     public EditorWindow(IProjectFile projectFile, LuminaireCatalogViewModel catalog)
@@ -154,6 +155,7 @@ internal sealed partial class EditorWindow : Window
         _workMode.Items.Add(ToolTab("Светильники",
             Label("Расстановка", 14, Brushes.White, FontWeight.SemiBold),
             new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { add, _remove } }));
+        _workMode.Items.Add(BuildCalculationTab());
         _placementPane = BuildPlacementPane();
         _workMode.SelectedIndex = 0;
         _workMode.SelectionChanged += (_, args) =>
@@ -161,6 +163,7 @@ internal sealed partial class EditorWindow : Window
             if (args.Source != _workMode)
                 return;
 
+            cancel.IsVisible = EditsGeometry || EditsLuminaires;
             _plan.StopInteraction();
             _orbit.StopInteraction();
             CancelPlanTool();
@@ -234,6 +237,7 @@ internal sealed partial class EditorWindow : Window
         RefreshPlacementFields();
         UpdateProjectTitle();
         RefreshUndo();
+        RefreshSurfaceFields();
     }
 
     public void RefreshUndo() => _undo.IsEnabled = _scene.CanUndo || _plan.HasDraft;
@@ -344,7 +348,7 @@ internal sealed partial class EditorWindow : Window
                 return;
 
             var average = Illuminance.Mean(result);
-            _resultStatus = double.IsNaN(average) ? "Внутри контура нет точек расчётной сетки." : $"Средняя: {average:F0} лк   ·   Шкала 0–350+ лк   ·   Плоскость 0,8 м";
+            _resultStatus = double.IsNaN(average) ? "Внутри контура нет точек расчётной сетки." : $"Средняя: {average:F0} лк   ·   Шкала 0–350+ лк   ·   {CalculationName}";
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -371,6 +375,7 @@ internal sealed partial class EditorWindow : Window
     {
         _status.Text = _resultStatus;
         RefreshUndo();
+        RefreshSurfaceFields();
         RefreshPlacementFields(_orbit.PlacementPreview);
         _remove.IsEnabled = Selected >= 0;
         _selection.Text = Selected < 0

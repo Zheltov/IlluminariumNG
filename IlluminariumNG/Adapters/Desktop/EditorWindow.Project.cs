@@ -111,7 +111,7 @@ internal sealed partial class EditorWindow
             project = _scene.SnapshotProject();
 
         _projectPath = path;
-        _scene.Replace(project.Room, project.Lights, project.Elements);
+        _scene.Replace(project.Room, project.Lights, project.Elements, project.Surfaces);
         _height.Text = Room.Height.ToString();
         _plan.CancelOutline();
         _plan.CancelInterior();

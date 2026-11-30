@@ -10,11 +10,14 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights)
     private SceneState? _gestureStart;
     private long _nextStateId;
 
-    private sealed record SceneState(Room Room, Luminaire[] Lights, IReadOnlyList<InteriorElement> Elements, long Id);
+    private sealed record SceneState(Room Room, Luminaire[] Lights, IReadOnlyList<InteriorElement> Elements, IReadOnlyList<CalculationSurface> Surfaces, int SelectedSurface, long Id);
 
     public Room Room { get; private set; } = room;
     public IReadOnlyList<Luminaire> Lights => _lights;
     public IReadOnlyList<InteriorElement> Elements { get; private set; } = Array.Empty<InteriorElement>();
+    public IReadOnlyList<CalculationSurface> Surfaces { get; private set; } = [];
+    public int SelectedSurface { get; private set; } = -1;
+    public CalculationGrid? ResultGrid { get; private set; }
     public double[,]? Result { get; private set; }
     public int Revision { get; private set; }
     public long StateId { get; private set; }
@@ -22,7 +25,7 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights)
     public bool IsDirty => StateId != SavedStateId;
     public bool CanUndo => _undo.Count > 0;
 
-    public LightingProject SnapshotProject() => new(Room, _lights.ToArray()) { Elements = Elements };
+    public LightingProject SnapshotProject() => new(Room, _lights.ToArray()) { Elements = Elements, Surfaces = Surfaces };
 
     public async Task<bool> SaveAsync(IProjectFile file, string path)
     {
@@ -38,8 +41,9 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights)
         var room = Room;
         var lights = _lights.ToArray();
         var revision = Revision;
-        var result = await Task.Run(() => Illuminance.Calculate(room, lights, cancellation));
-        return !cancellation.IsCancellationRequested && TryPublishResult(revision, result) ? result : null;
+        var grid = ActiveCalculationGrid();
+        var result = await Task.Run(() => Illuminance.Calculate(room, lights, grid, cancellation));
+        return !cancellation.IsCancellationRequested && TryPublishResult(revision, result, grid) ? result : null;
     }
 
     private void MarkSaved(long stateId) => SavedStateId = stateId;
@@ -55,7 +59,7 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights)
         if (start.Id == StateId)
             return;
         if (ReferenceEquals(Room, start.Room) && ReferenceEquals(Elements, start.Elements) &&
-            _lights.SequenceEqual(start.Lights))
+            ReferenceEquals(Surfaces, start.Surfaces) && _lights.SequenceEqual(start.Lights))
         {
             StateId = start.Id;
             return;
@@ -71,6 +75,11 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights)
 
         Room = previous.Room;
         Elements = previous.Elements;
+        if (!ReferenceEquals(Surfaces, previous.Surfaces))
+        {
+            Surfaces = previous.Surfaces;
+            SelectedSurface = previous.SelectedSurface;
+        }
         _lights.Clear();
         _lights.AddRange(previous.Lights);
         StateId = previous.Id;
@@ -78,7 +87,7 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights)
         return true;
     }
 
-    private SceneState Capture() => new(Room, _lights.ToArray(), Elements, StateId);
+    private SceneState Capture() => new(Room, _lights.ToArray(), Elements, Surfaces, SelectedSurface, StateId);
 
     private void RecordEdit()
     {
@@ -263,26 +272,84 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights)
         InvalidateResult();
     }
 
-    public void Replace(Room replacement, IEnumerable<Luminaire> lights, IEnumerable<InteriorElement>? elements = null)
+    private CalculationGrid ActiveCalculationGrid() => SelectedSurface < 0
+        ? CalculationGrid.WorkPlane(Room)
+        : Surfaces[SelectedSurface].CreateGrid();
+
+    public void SelectSurface(int index)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(index, -1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, Surfaces.Count);
+        if (SelectedSurface == index)
+            return;
+
+        SelectedSurface = index;
+        InvalidateResult();
+    }
+
+    public bool TrySetSurface(int? index, CalculationSurface surface, out string? error)
+    {
+        error = surface.Validate();
+        if (error is not null)
+            return false;
+
+        var surfaces = Surfaces.ToList();
+        var target = index ?? surfaces.Count;
+        if (index is null)
+            surfaces.Add(surface);
+        else if (surfaces[target] == surface)
+        {
+            SelectSurface(target);
+            return true;
+        }
+        else
+            surfaces[target] = surface;
+
+        RecordEdit();
+        Surfaces = surfaces.AsReadOnly();
+        SelectedSurface = target;
+        InvalidateResult();
+        return true;
+    }
+
+    public void RemoveSurface(int index)
+    {
+        var surfaces = Surfaces.ToList();
+        surfaces.RemoveAt(index);
+        RecordEdit();
+        Surfaces = surfaces.AsReadOnly();
+        if (SelectedSurface == index)
+            SelectedSurface = -1;
+        else if (SelectedSurface > index)
+            SelectedSurface--;
+        InvalidateResult();
+    }
+
+    public void Replace(Room replacement, IEnumerable<Luminaire> lights, IEnumerable<InteriorElement>? elements = null,
+        IEnumerable<CalculationSurface>? surfaces = null)
     {
         var snapshot = lights.ToArray();
         var elementSnapshot = elements?.ToArray() ?? [];
+        var surfaceSnapshot = surfaces?.ToArray() ?? [];
         _undo.Clear();
         _gestureStart = null;
         StateId = ++_nextStateId;
         MarkSaved(StateId);
         Room = replacement;
         Elements = Array.AsReadOnly(elementSnapshot);
+        Surfaces = Array.AsReadOnly(surfaceSnapshot);
+        SelectedSurface = -1;
         _lights.Clear();
         _lights.AddRange(snapshot);
         InvalidateResult();
     }
 
-    public bool TryPublishResult(int revision, double[,] result)
+    public bool TryPublishResult(int revision, double[,] result, CalculationGrid? grid = null)
     {
         if (revision != Revision)
             return false;
 
+        ResultGrid = grid ?? ActiveCalculationGrid();
         Result = result;
         return true;
     }
@@ -291,5 +358,6 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights)
     {
         Revision++;
         Result = null;
+        ResultGrid = null;
     }
 }
