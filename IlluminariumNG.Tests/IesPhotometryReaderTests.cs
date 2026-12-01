@@ -19,10 +19,10 @@ public class IesPhotometryReaderTests
     [TestCase("[LUMCAT] \n[LUMINAIRE] ", "fallback", "")]
     public void ReadsLabelsAndFallsBackToFileName(string labels, string name, string manufacturer)
     {
-        var model = IesPhotometryReader.ParseModel($"IESNA:LM-63-2002\n{labels}\n{PhotometricData}", "fallback.IES");
+        var (Name, Manufacturer, _) = IesPhotometryReader.ParseModel($"IESNA:LM-63-2002\n{labels}\n{PhotometricData}", "fallback.IES");
 
-        Assert.That(model.Name, Is.EqualTo(name));
-        Assert.That(model.Manufacturer, Is.EqualTo(manufacturer));
+        Assert.That(Name, Is.EqualTo(name));
+        Assert.That(Manufacturer, Is.EqualTo(manufacturer));
     }
 
     [Test]

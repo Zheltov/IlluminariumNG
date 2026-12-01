@@ -12,8 +12,8 @@ internal sealed class LuminaireCatalogViewModel(ILuminaireCatalogStore store)
     public IReadOnlyList<CatalogModel> Matches()
     {
         var query = Search.Trim();
-        return _models.Where(model => model.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-            model.Manufacturer.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        return [.. _models.Where(model => model.Name.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+            model.Manufacturer.Contains(query, StringComparison.OrdinalIgnoreCase))];
     }
 
     public async Task Load() => _models = await Task.Run(store.Load);

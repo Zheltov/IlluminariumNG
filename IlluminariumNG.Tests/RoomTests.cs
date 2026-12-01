@@ -1,5 +1,5 @@
-using NUnit.Framework;
 using IlluminariumNG.Domain;
+using NUnit.Framework;
 
 namespace IlluminariumNG.Tests;
 

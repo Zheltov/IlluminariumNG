@@ -17,17 +17,26 @@ internal sealed record CalculationSurface(string Name, ScenePoint Origin, double
             return "Введите название поверхности.";
         if (!double.IsFinite(Origin.X) || !double.IsFinite(Origin.Y) || !double.IsFinite(Origin.Z) ||
             !double.IsFinite(Azimuth))
+        {
             return "Координаты и азимут должны быть конечными числами.";
+        }
+
         if (!double.IsFinite(Width) || !double.IsFinite(Length) || !double.IsFinite(Step) ||
             Width <= 0 || Length <= 0 || Step <= 0)
+        {
             return "Размеры и шаг должны быть конечными положительными числами.";
+        }
+
         if (Intervals(Width) * Intervals(Length) > MaxCells)
             return "Сетка превышает 100 000 ячеек. Увеличьте шаг.";
 
         var grid = CreateGrid();
         foreach (var point in new[] { grid.At(grid.Columns, 0), grid.At(0, grid.Rows), grid.At(grid.Columns, grid.Rows) })
+        {
             if (!double.IsFinite(point.X) || !double.IsFinite(point.Y) || !double.IsFinite(point.Z))
                 return "Углы поверхности выходят за допустимый диапазон координат.";
+        }
+
         return null;
     }
 

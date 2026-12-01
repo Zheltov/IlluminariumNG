@@ -51,7 +51,10 @@ internal sealed class JsonProjectFile : IProjectFile
         if (root.ValueKind != JsonValueKind.Object ||
             !root.TryGetProperty("formatVersion", out var version) || version.ValueKind != JsonValueKind.Number ||
             !version.TryGetInt32(out var number))
+        {
             throw new FormatException("В файле отсутствует корректная версия формата проекта.");
+        }
+
         Room room;
         LightData?[]? lightData;
         InteriorElement[] elements = [];
@@ -84,21 +87,24 @@ internal sealed class JsonProjectFile : IProjectFile
                 {
                     throw new FormatException(error.Message, error);
                 }
+
                 if (number >= 3)
                 {
                     if (data.Elements is null)
                         throw new FormatException("В файле отсутствует список элементов помещения.");
-                    elements = data.Elements.Select(element => ReadElement(element, number)).ToArray();
+                    elements = [.. data.Elements.Select(element => ReadElement(element, number))];
                     var error = InteriorGeometry.Validate(room, elements);
                     if (error is not null)
                         throw new FormatException(error);
                 }
+
                 if (number >= 7)
                 {
                     if (data.Surfaces is null)
                         throw new FormatException("В файле отсутствует список расчётных поверхностей.");
-                    surfaces = data.Surfaces.Select(ReadSurface).ToArray();
+                    surfaces = [.. data.Surfaces.Select(ReadSurface)];
                 }
+
                 if (number == Version)
                 {
                     if (data.WallIds is not { } wallIds || wallIds.Length != room.Vertices.Count)
@@ -106,6 +112,7 @@ internal sealed class JsonProjectFile : IProjectFile
                     room = room.WithWallIds([.. wallIds]);
                     materials = ReadMaterials(data, room, elements);
                 }
+
                 lightData = data.Lights;
                 break;
             default:
@@ -128,9 +135,14 @@ internal sealed class JsonProjectFile : IProjectFile
 
     private static CalculationSurface ReadSurface(SurfaceData? data)
     {
-        if (data is not { Name: string name, X: double x, Y: double y, Z: double z, Width: double width,
-            Length: double length, IsVertical: bool vertical, Azimuth: double azimuth, Step: double step })
+        if (data is not
+            {
+                Name: string name, X: double x, Y: double y, Z: double z, Width: double width,
+                Length: double length, IsVertical: bool vertical, Azimuth: double azimuth, Step: double step
+            })
+        {
             throw new FormatException("Некорректное описание расчётной поверхности.");
+        }
 
         var surface = new CalculationSurface(name, new(x, y, z), width, length, vertical, azimuth, step);
         if (surface.Validate() is { } error)
@@ -169,8 +181,11 @@ internal sealed class JsonProjectFile : IProjectFile
         {
             if (entry is not { SurfaceId: Guid surface, MaterialId: Guid material } ||
                 !surfaces.Contains(surface) || !materialIds.Contains(material) || !result.TryAdd(surface, material))
+            {
                 throw new FormatException("Некорректное или повторяющееся назначение материала поверхности.");
+            }
         }
+
         return new ProjectMaterials(materials.MoveToImmutable(), result.ToImmutable());
     }
 
@@ -180,19 +195,25 @@ internal sealed class JsonProjectFile : IProjectFile
 
     private static InteriorElement ReadElement(ElementData? data, int version) => data switch
     {
-        { Type: "opening", Height: double height, Wall: int wall, Offset: double offset,
-          Width: double width, Bottom: double bottom } => new WallOpening(wall, offset, width, bottom, height),
-        { Type: "partition", Height: double height, Start: { X: double x1, Y: double y1 },
-          End: { X: double x2, Y: double y2 } } => new Partition(new(x1, y1), new(x2, y2), height)
-          {
-              Openings = version >= 4 ? ReadOpenings(data.Openings) : [],
-              SurfaceId = ReadSurfaceId(data.SurfaceId, version)
-          },
-        { Type: "obstacle", Height: double height, Start: { X: double x1, Y: double y1 },
-          End: { X: double x2, Y: double y2 } } => new BoxObstacle(new(x1, y1), new(x2, y2), height)
-          {
-              SurfaceId = ReadSurfaceId(data.SurfaceId, version)
-          },
+        {
+            Type: "opening", Height: double height, Wall: int wall, Offset: double offset,
+            Width: double width, Bottom: double bottom
+        } => new WallOpening(wall, offset, width, bottom, height),
+        {
+            Type: "partition", Height: double height, Start: { X: double x1, Y: double y1 },
+            End: { X: double x2, Y: double y2 }
+        } => new Partition(new(x1, y1), new(x2, y2), height)
+        {
+            Openings = version >= 4 ? ReadOpenings(data.Openings) : [],
+            SurfaceId = ReadSurfaceId(data.SurfaceId, version)
+        },
+        {
+            Type: "obstacle", Height: double height, Start: { X: double x1, Y: double y1 },
+            End: { X: double x2, Y: double y2 }
+        } => new BoxObstacle(new(x1, y1), new(x2, y2), height)
+        {
+            SurfaceId = ReadSurfaceId(data.SurfaceId, version)
+        },
         _ => throw new FormatException("Некорректное описание элемента помещения.")
     };
 
@@ -211,7 +232,7 @@ internal sealed class JsonProjectFile : IProjectFile
         WallOpening opening => new("opening", opening.Height, opening.Wall, opening.Offset, opening.Width, opening.Bottom),
         Partition partition => new("partition", partition.Height,
             Start: new(partition.Start.X, partition.Start.Y), End: new(partition.End.X, partition.End.Y),
-            Openings: partition.Openings.Select(cut => new OpeningData(cut.Offset, cut.Width, cut.Bottom, cut.Height)).ToArray(),
+            Openings: [.. partition.Openings.Select(cut => new OpeningData(cut.Offset, cut.Width, cut.Bottom, cut.Height))],
             SurfaceId: partition.SurfaceId),
         BoxObstacle obstacle => new("obstacle", obstacle.Height,
             Start: new(obstacle.First.X, obstacle.First.Y), End: new(obstacle.Opposite.X, obstacle.Opposite.Y),
@@ -225,19 +246,26 @@ internal sealed class JsonProjectFile : IProjectFile
             !(version == 1
                 ? x >= 0.25f && x <= (float)room.Width - 0.25f && y >= 0.25f && y <= (float)room.Depth - 0.25f
                 : room.Contains(new Vector2(x, y))))
+        {
             throw new FormatException($"Некорректные координаты светильника {number}.");
+        }
 
         if (data.Vertical is not { Length: >= 2 } vertical || data.Horizontal is not { Length: >= 1 } horizontal ||
             !Photometry.HasValidAngles(data.Type, vertical, horizontal) ||
             data.Candela is not { } rows || rows.Length != horizontal.Length)
+        {
             throw new FormatException($"Некорректная фотометрия светильника {number}.");
+        }
 
         var candela = new double[rows.Length][];
         for (var i = 0; i < rows.Length; i++)
         {
             if (rows[i] is not { } row || row.Length != vertical.Length ||
                 row.Any(value => !double.IsFinite(value) || value < 0))
+            {
                 throw new FormatException($"Некорректная таблица силы света светильника {number}.");
+            }
+
             candela[i] = row;
         }
 
@@ -270,8 +298,8 @@ internal sealed class JsonProjectFile : IProjectFile
             .Select(entry => new AssignmentData(entry.Key, entry.Value)).ToArray();
         return JsonSerializer.SerializeAsync(stream,
             new ProjectData(Version, project.Room.Height, vertices, lights,
-                project.Elements.Select(WriteElement).ToArray(), surfaces,
-                project.Room.WallIds.ToArray(), materials, assignments), JsonOptions);
+                [.. project.Elements.Select(WriteElement)], surfaces,
+                [.. project.Room.WallIds], materials, assignments), JsonOptions);
     }
 
     public async Task SaveAsync(string path, LightingProject project)
@@ -295,7 +323,10 @@ internal sealed class JsonProjectFile : IProjectFile
         {
             if (created)
             {
-                try { File.Delete(temporary); }
+                try
+                {
+                    File.Delete(temporary);
+                }
                 catch (IOException) { }
                 catch (UnauthorizedAccessException) { }
             }

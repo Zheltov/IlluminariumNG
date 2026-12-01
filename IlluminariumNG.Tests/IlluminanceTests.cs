@@ -1,6 +1,6 @@
 using System.Numerics;
-using NUnit.Framework;
 using IlluminariumNG.Domain;
+using NUnit.Framework;
 
 namespace IlluminariumNG.Tests;
 
@@ -13,15 +13,17 @@ public class IlluminanceTests
     {
         var map = Illuminance.Calculate(new Room(8, 6), [Lamp], default);
         for (var x = 0; x < Illuminance.Columns; x++)
-        for (var y = 0; y < Illuminance.Rows; y++)
         {
-            var dx = (x + 0.5) * 8 / Illuminance.Columns - 2;
-            var dy = (y + 0.5) * 6 / Illuminance.Rows - 2;
-            var distance = Math.Sqrt(dx * dx + dy * dy + 4);
-            var cosine = 2 / distance;
-            var intensity = Lamp.Distribution.Intensity(Math.Acos(cosine) * 180 / Math.PI, 0);
-            var expected = intensity * cosine / (distance * distance);
-            Assert.That(map[x, y], Is.EqualTo(expected).Within(Math.Max(1e-9, 1e-9 * expected)), $"Cell ({x}, {y})");
+            for (var y = 0; y < Illuminance.Rows; y++)
+            {
+                var dx = (x + 0.5) * 8 / Illuminance.Columns - 2;
+                var dy = (y + 0.5) * 6 / Illuminance.Rows - 2;
+                var distance = Math.Sqrt(dx * dx + dy * dy + 4);
+                var cosine = 2 / distance;
+                var intensity = Lamp.Distribution.Intensity(Math.Acos(cosine) * 180 / Math.PI, 0);
+                var expected = intensity * cosine / (distance * distance);
+                Assert.That(map[x, y], Is.EqualTo(expected).Within(Math.Max(1e-9, 1e-9 * expected)), $"Cell ({x}, {y})");
+            }
         }
     }
 

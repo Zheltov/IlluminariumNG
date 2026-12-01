@@ -11,21 +11,23 @@ internal sealed class ShadowGeometry(Room room, IReadOnlyList<InteriorElement> e
     CancellationToken cancellation = default)
 {
     public const double EndpointTolerance = 1e-6;
-    private readonly BoxObstacle[] _boxes = elements.OfType<BoxObstacle>().ToArray();
+    private readonly BoxObstacle[] _boxes = [.. elements.OfType<BoxObstacle>()];
     private readonly (WallSpan Span, WallPanel Panel)[] _panels =
-        Enumerable.Range(0, room.Vertices.Count)
-            .SelectMany(index =>
-            {
-                cancellation.ThrowIfCancellationRequested();
-                return InteriorGeometry.WallPanels(room, index, elements)
-                    .Select(panel => (room.Wall(index), panel));
-            })
-            .Concat(elements.OfType<Partition>().SelectMany(partition =>
+        [
+            .. Enumerable.Range(0, room.Vertices.Count)
+                .SelectMany(index =>
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    return InteriorGeometry.WallPanels(room, index, elements)
+                        .Select(panel => (room.Wall(index), panel));
+                }),
+            .. elements.OfType<Partition>().SelectMany(partition =>
             {
                 cancellation.ThrowIfCancellationRequested();
                 return InteriorGeometry.SurfacePanels(partition.Span.Length, partition.Height, partition.Openings)
                     .Select(panel => (partition.Span, panel));
-            })).ToArray();
+            }),
+        ];
 
     public IEnumerable<ShadowQuad> Quads(CancellationToken cancellation = default)
     {
@@ -67,13 +69,17 @@ internal sealed class ShadowGeometry(Room room, IReadOnlyList<InteriorElement> e
             const double planeTolerance = 1e-10;
             if (Math.Abs(sx * uy - sy * ux) > planeTolerance ||
                 Math.Abs(tx * uy - ty * ux) > planeTolerance)
+            {
                 continue;
+            }
 
             var near = inset;
             var far = 1 - inset;
             if (Clip(sx * ux + sy * uy, tx * ux + ty * uy, panel.Left, panel.Right, ref near, ref far) &&
                 Clip(source.Z, target.Z, panel.Bottom, panel.Top, ref near, ref far))
+            {
                 return true;
+            }
         }
 
         foreach (var box in _boxes)
@@ -82,20 +88,28 @@ internal sealed class ShadowGeometry(Room room, IReadOnlyList<InteriorElement> e
             var right = Math.Max(box.First.X, box.Opposite.X);
             var top = Math.Min(box.First.Y, box.Opposite.Y);
             var bottom = Math.Max(box.First.Y, box.Opposite.Y);
-            bool Contains(ScenePoint point) => point.X >= left && point.X <= right &&
-                point.Y >= top && point.Y <= bottom && point.Z >= 0 && point.Z <= box.Height;
+            bool Contains(ScenePoint point)
+            {
+                return point.X >= left && point.X <= right &&
+                    point.Y >= top && point.Y <= bottom && point.Z >= 0 && point.Z <= box.Height;
+            }
+
             if (!Contains(source) && !Contains(target) &&
                 !(source.X == target.X && (source.X == left || source.X == right)) &&
                 !(source.Y == target.Y && (source.Y == top || source.Y == bottom)) &&
                 !(source.Z == target.Z && (source.Z == 0 || source.Z == box.Height)))
+            {
                 continue;
+            }
 
             var near = inset;
             var far = 1 - inset;
             if (Clip(source.X, target.X, left, right, ref near, ref far) &&
                 Clip(source.Y, target.Y, top, bottom, ref near, ref far) &&
                 Clip(source.Z, target.Z, 0, box.Height, ref near, ref far))
+            {
                 return true;
+            }
         }
 
         return false;

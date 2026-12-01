@@ -3,7 +3,6 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using IlluminariumNG.Application;
 using IlluminariumNG.Domain;
 
 namespace IlluminariumNG.Adapters.Desktop;
@@ -216,10 +215,13 @@ internal sealed partial class EditorWindow
             };
         }
 
-        void ShowSpan(string label, WallSpan span) => fields.Children.Add(new TextBlock
+        void ShowSpan(string label, WallSpan span)
         {
-            Text = $"{label}: ({span.Start.X:F2}; {span.Start.Y:F2}) → ({span.End.X:F2}; {span.End.Y:F2})"
-        });
+            fields.Children.Add(new TextBlock
+            {
+                Text = $"{label}: ({span.Start.X:F2}; {span.Start.Y:F2}) → ({span.End.X:F2}; {span.End.Y:F2})"
+            });
+        }
 
         var height = Field("Высота, м", initialHeight);
         fields.Children.Add(feedback);

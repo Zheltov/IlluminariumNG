@@ -43,7 +43,7 @@ internal sealed class Room
                 var c = points[j];
                 if (Math.Abs(a.X - c.X) <= DistanceTolerance && Math.Abs(a.Y - c.Y) <= DistanceTolerance)
                     throw new ArgumentException("В контуре есть совпадающие вершины.");
-                if (j == i + 1 || (i == 0 && j == points.Length - 1))
+                if (j == i + 1 || i == 0 && j == points.Length - 1)
                     continue;
                 if (Intersects(a, b, c, points[(j + 1) % points.Length]))
                     throw new ArgumentException("Стены контура пересекаются или касаются.");
@@ -94,9 +94,11 @@ internal sealed class Room
             var b = Vertices[(i + 1) % Vertices.Count];
             if (OnSegment(a, b, point))
                 return true;
-            if ((a.Y > point.Y) != (b.Y > point.Y) &&
+            if (a.Y > point.Y != b.Y > point.Y &&
                 point.X < a.X + (b.X - a.X) * ((point.Y - a.Y) / (b.Y - a.Y)))
+            {
                 inside = !inside;
+            }
         }
 
         return inside;
@@ -111,9 +113,12 @@ internal sealed class Room
 
         // Between successive intersections with the boundary, the segment has constant membership.
         var vertical = Math.Abs(end.Y - start.Y) > Math.Abs(end.X - start.X);
-        double Parameter(RoomPoint point) => vertical
+        double Parameter(RoomPoint point)
+        {
+            return vertical
             ? (point.Y - start.Y) / (end.Y - start.Y)
             : (point.X - start.X) / (end.X - start.X);
+        }
 
         var parameters = new List<double> { 0, 1 };
         for (var i = 0; i < Vertices.Count; i++)
@@ -165,7 +170,7 @@ internal sealed class Room
             {
                 var a = Vertices[i];
                 var b = Vertices[(i + 1) % Vertices.Count];
-                if ((a.Y > y) != (b.Y > y))
+                if (a.Y > y != b.Y > y)
                     crossings.Add(a.X + (b.X - a.X) * ((y - a.Y) / (b.Y - a.Y)));
             }
 
@@ -201,5 +206,5 @@ internal sealed class Room
 
     private static bool Intersects(RoomPoint a, RoomPoint b, RoomPoint c, RoomPoint d) =>
         OnSegment(a, b, c) || OnSegment(a, b, d) || OnSegment(c, d, a) || OnSegment(c, d, b) ||
-        (Side(a, b, c) * Side(a, b, d) < 0 && Side(c, d, a) * Side(c, d, b) < 0);
+        Side(a, b, c) * Side(a, b, d) < 0 && Side(c, d, a) * Side(c, d, b) < 0;
 }

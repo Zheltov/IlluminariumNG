@@ -21,7 +21,9 @@ internal sealed partial class EditorScene
 
         var definitions = Materials.Definitions;
         if (id is null)
+        {
             definitions = definitions.Add(material);
+        }
         else
         {
             var existing = definitions.FirstOrDefault(value => value.Id == id);
@@ -30,6 +32,7 @@ internal sealed partial class EditorScene
                 error = "Материал не найден в проекте.";
                 return false;
             }
+
             if (existing == material)
                 return true;
             definitions = definitions.Replace(existing, material);
@@ -49,11 +52,13 @@ internal sealed partial class EditorScene
             error = "Поверхность не найдена в проекте.";
             return false;
         }
+
         if (material is { } id && !Materials.Definitions.Any(value => value.Id == id))
         {
             error = "Материал не найден в проекте.";
             return false;
         }
+
         if (Materials.AssignedTo(surface) == material)
             return true;
 
@@ -114,7 +119,9 @@ internal sealed partial class EditorScene
                 var span = candidate.Wall(wall);
                 if (oldWalls.TryGetValue(span, out var oldWall) ||
                     oldWalls.TryGetValue(new WallSpan(span.End, span.Start), out oldWall))
+                {
                     CopyWall(oldWall, wall);
+                }
             }
         }
 

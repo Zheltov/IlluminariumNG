@@ -1,11 +1,13 @@
-using NUnit.Framework;
 using IlluminariumNG.Application;
 using IlluminariumNG.Domain;
+using NUnit.Framework;
 
 namespace IlluminariumNG.Tests;
 
 public class InteriorSceneTests
 {
+    private static readonly double[] OpeningEdgePositions = [1.25, 3.25];
+
     [Test]
     public void AcceptedEditsInvalidateMapAndRejectedEditPreservesIt()
     {
@@ -50,7 +52,7 @@ public class InteriorSceneTests
         var moved = (WallOpening)scene.Elements.Single();
         var span = scene.Room.Wall(moved.Wall);
         var edges = new[] { span.At(moved.Offset), span.At(moved.Offset + moved.Width) };
-        Assert.That(edges.Select(point => point.X).Order(), Is.EqualTo(new[] { 1.25, 3.25 }).Within(1e-9));
+        Assert.That(edges.Select(point => point.X).Order(), Is.EqualTo(OpeningEdgePositions).Within(1e-9));
         Assert.That(edges.All(point => point.Y == 0), Is.True);
     }
 

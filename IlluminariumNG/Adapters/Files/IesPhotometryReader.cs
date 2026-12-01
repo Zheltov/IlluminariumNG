@@ -46,7 +46,10 @@ internal static class IesPhotometryReader
             if (index == tokens.Length ||
                 !double.TryParse(tokens[index++], NumberStyles.Float, CultureInfo.InvariantCulture, out var value) ||
                 !double.IsFinite(value))
+            {
                 throw new FormatException("Некорректные числовые данные IES.");
+            }
+
             return value;
         }
 
@@ -64,7 +67,9 @@ internal static class IesPhotometryReader
         if (header[5] is not (1 or 2 or 3) || verticalCount is < 2 or > 10000 || horizontalCount is < 1 or > 10000 ||
             header[3] != verticalCount || header[4] != horizontalCount || header[2] < 0 ||
             (long)verticalCount * horizontalCount + verticalCount + horizontalCount > tokens.Length - index)
+        {
             throw new FormatException("Некорректная таблица IES или неизвестный тип фотометрии.");
+        }
 
         var vertical = ReadValues(verticalCount);
         var horizontal = ReadValues(horizontalCount);

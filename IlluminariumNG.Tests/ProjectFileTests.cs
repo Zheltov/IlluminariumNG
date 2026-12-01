@@ -1,15 +1,15 @@
 using System.Numerics;
 using System.Text;
-using NUnit.Framework;
 using IlluminariumNG.Adapters.Files;
 using IlluminariumNG.Application;
 using IlluminariumNG.Domain;
+using NUnit.Framework;
 
 namespace IlluminariumNG.Tests;
 
 public class ProjectFileTests
 {
-    private const string Legacy = """
+    private const string Legacy = /*lang=json,strict*/ """
         {"formatVersion":1,"width":8,"depth":6,"lights":[
           {"x":2,"y":2,"vertical":[0,90],"horizontal":[0],"candela":[[780,0]]}]}
         """;
@@ -66,9 +66,9 @@ public class ProjectFileTests
         {
             var iesPath = Path.Combine(directory.FullName, "fixture.ies");
             await File.WriteAllTextAsync(iesPath, IesPhotometryReaderTests.PhotometricData);
-            var imported = IesPhotometryReader.ParseModel(await File.ReadAllTextAsync(iesPath), "fixture.ies");
+            var (Name, Manufacturer, Distribution) = IesPhotometryReader.ParseModel(await File.ReadAllTextAsync(iesPath), "fixture.ies");
             var store = new SqliteLuminaireCatalog(Path.Combine(directory.FullName, "catalog.db"));
-            store.Add(new CatalogModel(Guid.NewGuid(), imported.Name, imported.Manufacturer, imported.Distribution));
+            store.Add(new CatalogModel(Guid.NewGuid(), Name, Manufacturer, Distribution));
             var distribution = store.Load().Single().Distribution;
             Assert.That(scene.TryAddLight(distribution, new(1, 2)), Is.True);
             Assert.That(scene.TryAddLight(distribution, new(3, 4)), Is.True);
@@ -100,8 +100,10 @@ public class ProjectFileTests
         Assert.That(actual.GetLength(0), Is.EqualTo(expected.GetLength(0)));
         Assert.That(actual.GetLength(1), Is.EqualTo(expected.GetLength(1)));
         for (var x = 0; x < expected.GetLength(0); x++)
+        {
             for (var y = 0; y < expected.GetLength(1); y++)
                 Assert.That(actual[x, y], Is.EqualTo(expected[x, y]).Within(Math.Max(0.000001, 0.000000001 * Math.Abs(expected[x, y]))));
+        }
     }
 
     [TestCase(1, "0 90", "90 270")]
@@ -162,9 +164,9 @@ public class ProjectFileTests
          "elements":[],"lights":[{"x":1,"y":1,"vertical":[0,90],"horizontal":[0],"candela":[[780,0]]{{placement}} }]}
         """;
 
-    [TestCase("""{"formatVersion":15}""")]
-    [TestCase("""{"formatVersion":2,"height":3,"vertices":[{"x":0,"y":0},{"x":2,"y":2},{"x":2,"y":0},{"x":0,"y":2}],"lights":[]}""")]
-    [TestCase("""{"formatVersion":2,"height":3,"vertices":[{"x":0},{"x":3,"y":0},{"x":0,"y":3}],"lights":[]}""")]
+    [TestCase(/*lang=json,strict*/ """{"formatVersion":15}""")]
+    [TestCase(/*lang=json,strict*/ """{"formatVersion":2,"height":3,"vertices":[{"x":0,"y":0},{"x":2,"y":2},{"x":2,"y":0},{"x":0,"y":2}],"lights":[]}""")]
+    [TestCase(/*lang=json,strict*/ """{"formatVersion":2,"height":3,"vertices":[{"x":0},{"x":3,"y":0},{"x":0,"y":3}],"lights":[]}""")]
     public void RejectsUnsupportedVersionOrInvalidContour(string document)
     {
         using var file = Json(document);
@@ -174,7 +176,7 @@ public class ProjectFileTests
     [Test]
     public async Task ReadsVersionTwoWithEmptyElements()
     {
-        using var file = Json("""
+        using var file = Json(/*lang=json,strict*/ """
             {"formatVersion":2,"height":3,"vertices":[{"x":0,"y":0},{"x":4,"y":0},{"x":0,"y":3}],"lights":[]}
             """);
         var project = await new JsonProjectFile().ReadAsync(file);
@@ -182,9 +184,9 @@ public class ProjectFileTests
         Assert.That(project.Elements, Is.Empty);
     }
 
-    [TestCase("""{"type":"opening","height":2,"wall":9,"width":1,"offset":1,"bottom":0}""")]
-    [TestCase("""{"type":"obstacle","height":2,"start":{"x":1,"y":1},"end":{"x":5,"y":5}}""")]
-    [TestCase("""{"type":"partition","height":1,"start":{"x":1},"end":{"x":2,"y":1}}""")]
+    [TestCase(/*lang=json,strict*/ """{"type":"opening","height":2,"wall":9,"width":1,"offset":1,"bottom":0}""")]
+    [TestCase(/*lang=json,strict*/ """{"type":"obstacle","height":2,"start":{"x":1,"y":1},"end":{"x":5,"y":5}}""")]
+    [TestCase(/*lang=json,strict*/ """{"type":"partition","height":1,"start":{"x":1},"end":{"x":2,"y":1}}""")]
     public void RejectsMalformedOrInvalidVersionThreeElement(string element)
     {
         using var file = Json($$"""
@@ -197,7 +199,7 @@ public class ProjectFileTests
     [Test]
     public async Task ReadsVersionThreePartitionWithoutPartitionOpenings()
     {
-        using var file = Json("""
+        using var file = Json(/*lang=json,strict*/ """
             {"formatVersion":3,"height":3,"vertices":[{"x":0,"y":0},{"x":4,"y":0},{"x":0,"y":3}],
              "lights":[],"elements":[{"type":"opening","height":2,"wall":0,"width":1,"offset":1,"bottom":0},
              {"type":"partition","height":2,"start":{"x":0,"y":1},"end":{"x":2,"y":1}}]}
@@ -207,8 +209,8 @@ public class ProjectFileTests
         Assert.That(project.Elements.OfType<Partition>().Single().Openings, Is.Empty);
     }
 
-    [TestCase("""{"offset":1,"width":1,"bottom":0,"height":3}""")]
-    [TestCase("""{"offset":1,"width":1,"height":1}""")]
+    [TestCase(/*lang=json,strict*/ """{"offset":1,"width":1,"bottom":0,"height":3}""")]
+    [TestCase(/*lang=json,strict*/ """{"offset":1,"width":1,"height":1}""")]
     public void RejectsInvalidPartitionOpeningInVersionFour(string opening)
     {
         using var file = Json($$"""

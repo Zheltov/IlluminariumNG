@@ -5,7 +5,7 @@ namespace IlluminariumNG.Application;
 
 internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> lights, IRayVisibilityFactory? visibilityFactory = null)
 {
-    private readonly List<Luminaire> _lights = lights.ToList();
+    private readonly List<Luminaire> _lights = [.. lights];
     private readonly Stack<SceneState> _undo = new();
     private SceneState? _gestureStart;
     private long _nextStateId;
@@ -15,7 +15,7 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
 
     public Room Room { get; private set; } = room;
     public IReadOnlyList<Luminaire> Lights => _lights;
-    public IReadOnlyList<InteriorElement> Elements { get; private set; } = Array.Empty<InteriorElement>();
+    public IReadOnlyList<InteriorElement> Elements { get; private set; } = [];
     public IReadOnlyList<CalculationSurface> Surfaces { get; private set; } = [];
     public int SelectedSurface { get; private set; } = -1;
     public CalculationGrid? ResultGrid { get; private set; }
@@ -26,9 +26,11 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
     public bool IsDirty => StateId != SavedStateId;
     public bool CanUndo => _undo.Count > 0;
 
-    public LightingProject SnapshotProject() => new(Room, _lights.ToArray())
+    public LightingProject SnapshotProject() => new(Room, [.. _lights])
     {
-        Elements = Elements, Surfaces = Surfaces, Materials = Materials
+        Elements = Elements,
+        Surfaces = Surfaces,
+        Materials = Materials
     };
 
     public async Task<bool> SaveAsync(IProjectFile file, string path)
@@ -75,6 +77,7 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
             StateId = start.Id;
             return;
         }
+
         _undo.Push(start);
     }
 
@@ -92,6 +95,7 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
             Surfaces = previous.Surfaces;
             SelectedSurface = previous.SelectedSurface;
         }
+
         _lights.Clear();
         _lights.AddRange(previous.Lights);
         StateId = previous.Id;
@@ -99,7 +103,7 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
         return true;
     }
 
-    private SceneState Capture() => new(Room, _lights.ToArray(), Elements, Surfaces, Materials, SelectedSurface, StateId);
+    private SceneState Capture() => new(Room, [.. _lights], Elements, Surfaces, Materials, SelectedSurface, StateId);
 
     private void RecordEdit()
     {
@@ -149,7 +153,7 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
                 var wall = Enumerable.Range(0, candidate.Vertices.Count).FirstOrDefault(index =>
                 {
                     var span = candidate.Wall(index);
-                    return span == original || (span.Start == original.End && span.End == original.Start);
+                    return span == original || span.Start == original.End && span.End == original.Start;
                 }, -1);
                 if (wall < 0)
                 {
@@ -188,6 +192,7 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
             error = "Идентификатор поверхности уже используется или некорректен.";
             return false;
         }
+
         if (index is { } existing)
         {
             if (element is MaterialElement replacement && Elements[existing] is MaterialElement original)
@@ -195,7 +200,9 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
             elements[existing] = element;
         }
         else
+        {
             elements.Add(element);
+        }
 
         error = InteriorGeometry.Validate(Room, elements);
         if (error is not null)
@@ -209,6 +216,7 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
             Elements = elements.AsReadOnly();
             InvalidateResult();
         }
+
         return true;
     }
 
@@ -325,14 +333,18 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
         var surfaces = Surfaces.ToList();
         var target = index ?? surfaces.Count;
         if (index is null)
+        {
             surfaces.Add(surface);
+        }
         else if (surfaces[target] == surface)
         {
             SelectSurface(target);
             return true;
         }
         else
+        {
             surfaces[target] = surface;
+        }
 
         RecordEdit();
         Surfaces = surfaces.AsReadOnly();

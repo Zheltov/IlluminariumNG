@@ -1,10 +1,10 @@
-using Vector2 = System.Numerics.Vector2;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
 using IlluminariumNG.Application;
 using IlluminariumNG.Domain;
+using Vector2 = System.Numerics.Vector2;
 
 namespace IlluminariumNG.Adapters.Desktop;
 
@@ -41,13 +41,15 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         }
 
         for (var y = 0; y < grid.Rows; y++)
-        for (var x = 0; x < grid.Columns; x++)
         {
-            if (double.IsNaN(result[x, y]))
-                continue;
-            var band = (int)Math.Clamp(result[x, y] / 50, 0, Heat.Length - 1);
-            Polygon(context, Heat[band], null, ProjectCell(x, y), ProjectCell(x + 1, y),
-                ProjectCell(x + 1, y + 1), ProjectCell(x, y + 1));
+            for (var x = 0; x < grid.Columns; x++)
+            {
+                if (double.IsNaN(result[x, y]))
+                    continue;
+                var band = (int)Math.Clamp(result[x, y] / 50, 0, Heat.Length - 1);
+                Polygon(context, Heat[band], null, ProjectCell(x, y), ProjectCell(x + 1, y),
+                    ProjectCell(x + 1, y + 1), ProjectCell(x, y + 1));
+            }
         }
     }
 
@@ -67,7 +69,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
                 DrawRoomWall(context, i);
         }
 
-        var floor = Shape(corners.Select(p => Project(p.X, p.Y)).ToArray());
+        var floor = Shape([.. corners.Select(p => Project(p.X, p.Y))]);
         context.DrawGeometry(Floor, _edge, floor);
         using (context.PushGeometryClip(floor))
         {
@@ -79,6 +81,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
                 var x = firstX + i * step;
                 context.DrawLine(_gridLine, Project(x, room.MinY), Project(x, room.MinY + room.Depth));
             }
+
             for (var i = 0; i < 200 && firstY + i * step < room.MinY + room.Depth; i++)
             {
                 var y = firstY + i * step;
@@ -89,11 +92,13 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         if (editor.Result is { } result && editor.ResultGrid is { } grid && (orbitView || !grid.IsVertical))
         {
             if (grid.IsVertical)
+            {
                 DrawIlluminance(context, grid, result);
+            }
             else
             {
                 var height = orbitView ? grid.Origin.Z : 0;
-                using var mapClip = context.PushGeometryClip(Shape(corners.Select(p => Project(p.X, p.Y, height)).ToArray()));
+                using var mapClip = context.PushGeometryClip(Shape([.. corners.Select(p => Project(p.X, p.Y, height))]));
                 DrawIlluminance(context, grid, result);
             }
         }
@@ -113,6 +118,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
                 context.DrawLine(_stem, center, Project(light.Position.X, light.Position.Y, 0));
                 DrawLightDirection(context, light, active);
             }
+
             context.DrawEllipse(Panel, new Pen(active ? Accent : White, active ? 2 : 1), center, 9, 9);
             context.DrawEllipse(active ? Accent : White, null, center, 3, 3);
             if (orbitView && active)
@@ -324,6 +330,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
                     PreviewSnap(snapped);
                 position = new Vector2((float)snapped.X, (float)snapped.Y);
             }
+
             editor.MoveSelected(position, snapToGrid: orbitView);
         }
         else
@@ -346,6 +353,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
                 UpdatePlacementDrag(e.GetPosition(this));
                 FinishPlacementDrag(apply: true);
             }
+
             CommitOutlineVertex();
             e.Pointer.Capture(null);
         }
@@ -363,6 +371,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
                 _dragLight = false;
                 editor.EndLightGesture();
             }
+
             ClearSnapPreview();
             CancelVertexDrag();
         }

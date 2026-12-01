@@ -102,7 +102,7 @@ public class OcclusionEditorTests
         {
             LastElements = elements;
             Started.TrySetResult();
-            if (!Resume.Wait(TimeSpan.FromSeconds(5)))
+            if (!Resume.Wait(TimeSpan.FromSeconds(5), cancellation))
                 throw new TimeoutException();
             return LastVisibility = new();
         }

@@ -89,7 +89,7 @@ public class ProjectMaterialFileTests
     [Test]
     public void RejectsVersionEightWithScalarReflectance()
     {
-        using var stream = ProjectFileTests.Json("""
+        using var stream = ProjectFileTests.Json(/*lang=json,strict*/ """
             {"formatVersion":8,"height":3,"vertices":[{"x":0,"y":0},{"x":4,"y":0},{"x":0,"y":4}],
              "elements":[],"lights":[],"surfaces":[],"reflectance":{"floor":0.3,"ceiling":0.9,"walls":0.6}}
             """);

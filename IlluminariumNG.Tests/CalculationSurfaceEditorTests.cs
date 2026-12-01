@@ -26,10 +26,21 @@ public class CalculationSurfaceEditorTests
             window.Show();
             try
             {
-                T Control<T>(string name) where T : Control =>
-                    window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
-                void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                void Field(string name, double value) => Control<TextBox>(name).Text = value.ToString(CultureInfo.CurrentCulture);
+                T Control<T>(string name) where T : Control
+                {
+                    return window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
+                }
+
+                void Click(Button button)
+                {
+                    button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+
+                void Field(string name, double value)
+                {
+                    Control<TextBox>(name).Text = value.ToString(CultureInfo.CurrentCulture);
+                }
+
                 async Task Calculate()
                 {
                     Click(window.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Рассчитать")));

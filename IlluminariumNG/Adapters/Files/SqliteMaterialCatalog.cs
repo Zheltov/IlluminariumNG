@@ -15,8 +15,11 @@ internal sealed class SqliteMaterialCatalog(string path) : IMaterialCatalogStore
             using var reader = command.ExecuteReader();
             var materials = new List<CatalogMaterial>();
             while (reader.Read())
+            {
                 materials.Add(new CatalogMaterial(reader.GetString(0),
                     new(reader.GetDouble(1), reader.GetDouble(2), reader.GetDouble(3))));
+            }
+
             return materials;
         }
         catch (SqliteException error)

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Numerics;
 using Avalonia;
 using Avalonia.Controls;
@@ -21,14 +22,18 @@ internal sealed partial class EditorWindow : Window
     private readonly MenuItem _undo = new() { Header = "Отменить правку" };
     private readonly ProgressBar _calculationProgress = new()
     {
-        Name = "CalculationProgress", Width = 100, Minimum = 0, Maximum = 100, IsVisible = false
+        Name = "CalculationProgress",
+        Width = 100,
+        Minimum = 0,
+        Maximum = 100,
+        IsVisible = false
     };
     private readonly TextBlock _calculationPhase = Label("", 12, Muted);
     private readonly Button _calculate = new() { Content = "Рассчитать" };
     private readonly Button _remove = new() { Content = "Удалить" };
     private CancellationTokenSource? _pending;
     private string _resultStatus = WorkPlaneName;
-    private readonly TextBox _height = new() { Text = 2.8.ToString(), Width = 72 };
+    private readonly TextBox _height = new() { Text = 2.8.ToString(CultureInfo.CurrentCulture), Width = 72 };
 
     private readonly EditorScene _scene;
 
@@ -129,12 +134,14 @@ internal sealed partial class EditorWindow : Window
         setHeight.Click += (_, _) => ApplyOutline(Room.Vertices);
         var outlineToolbar = new WrapPanel
         {
-            ItemSpacing = 6, LineSpacing = 6,
+            ItemSpacing = 6,
+            LineSpacing = 6,
             Children = { draw, edit, accept }
         };
         var roomHeight = new WrapPanel
         {
-            ItemSpacing = 6, LineSpacing = 6,
+            ItemSpacing = 6,
+            LineSpacing = 6,
             Children = { Label("Высота, м", 12, Muted), _height, setHeight }
         };
         var add = new Button { Content = "Добавить…" };
@@ -161,7 +168,11 @@ internal sealed partial class EditorWindow : Window
             Spacing = 4,
             Children = { _snapGrid, _snapGeometry, cancel }
         };
-        _snapGrid.IsCheckedChanged += (_, _) => { _plan.ClearSnapPreview(); _plan.InvalidateVisual(); };
+        _snapGrid.IsCheckedChanged += (_, _) =>
+        {
+            _plan.ClearSnapPreview();
+            _plan.InvalidateVisual();
+        };
         _snapGeometry.IsCheckedChanged += (_, _) => _plan.ClearSnapPreview();
 
         _workMode.Items.Add(ToolTab("Геометрия",
@@ -226,7 +237,9 @@ internal sealed partial class EditorWindow : Window
         _calculationPhase.VerticalAlignment = VerticalAlignment.Center;
         var calculationTools = new StackPanel
         {
-            Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right,
+            Orientation = Orientation.Horizontal,
+            Spacing = 8,
+            HorizontalAlignment = HorizontalAlignment.Right,
             Children = { _calculationPhase, _calculationProgress, _calculate }
         };
         Grid.SetRow(calculationTools, 1);
@@ -276,6 +289,7 @@ internal sealed partial class EditorWindow : Window
             e.Handled = true;
             return;
         }
+
         var modifier = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
         if (_fileAction || e.Key != Key.Z || e.KeyModifiers != modifier || e.Source is TextBox)
             return;
@@ -312,12 +326,15 @@ internal sealed partial class EditorWindow : Window
             return;
 
         _plan.CancelOutline();
-        _height.Text = Room.Height.ToString();
+        _height.Text = Room.Height.ToString(CultureInfo.CurrentCulture);
         RefreshInteriorSelection(null);
         if (selectedLight is null || Lights.Count != count ||
             Lights[Selected].Position != selectedLight.Position ||
             Lights[Selected].Distribution != selectedLight.Distribution)
+        {
             Selected = -1;
+        }
+
         SceneChanged();
     }
 

@@ -47,6 +47,7 @@ public class ProjectMaterialTests
             Assert.That(scene.TrySetMaterial(material.Id, "Краска", reflectance, out var error), Is.False);
             Assert.That(error, Is.Not.Null);
         }
+
         Assert.That(scene.TrySetMaterial(null, "  ", new(0, 0, 0), out _), Is.False);
         Assert.That(scene.TryAssignMaterial(Guid.NewGuid(), material.Id, out _), Is.False);
         Assert.That(scene.TryAssignMaterial(PhysicalSurfaces.Floor, Guid.NewGuid(), out _), Is.False);

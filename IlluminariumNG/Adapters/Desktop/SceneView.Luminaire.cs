@@ -71,19 +71,29 @@ internal sealed partial class SceneView
     internal Vector HandleMotion(Luminaire light, LuminaireHandle handle)
     {
         var height = light.Placement.HeightIn(editor.Room);
-        Point At((double X, double Y, double Z) vector, double scale) =>
-            Project(light.Position.X + vector.X * scale, light.Position.Y + vector.Y * scale, height + vector.Z * scale);
-
-        if (handle == LuminaireHandle.Height)
-            return At((0, 0, 1), 1) - At((0, 0, 0), 1);
+        Point At((double X, double Y, double Z) vector, double scale)
+        {
+            return Project(light.Position.X + vector.X * scale, light.Position.Y + vector.Y * scale, height + vector.Z * scale);
+        }
 
         var placement = light.Placement;
-        var next = handle switch
+        LuminairePlacement next;
+        switch (handle)
         {
-            LuminaireHandle.Azimuth => placement with { Azimuth = placement.Azimuth + 1 },
-            LuminaireHandle.Tilt => placement with { Tilt = placement.Tilt + 1 },
-            _ => placement with { Roll = placement.Roll + 1 }
-        };
+            case LuminaireHandle.Height:
+                return At((0, 0, 1), 1) - At((0, 0, 0), 1);
+            case LuminaireHandle.Azimuth:
+                next = placement with { Azimuth = placement.Azimuth + 1 };
+                break;
+            case LuminaireHandle.Tilt:
+                next = placement with { Tilt = placement.Tilt + 1 };
+                break;
+            case LuminaireHandle.Roll:
+            default:
+                next = placement with { Roll = placement.Roll + 1 };
+                break;
+        }
+
         var currentRotation = new LuminaireRotation(placement);
         var nextRotation = new LuminaireRotation(next);
         var current = handle == LuminaireHandle.Tilt ? currentRotation.Axis : currentRotation.Across;
@@ -98,19 +108,20 @@ internal sealed partial class SceneView
         if (delta == 0)
             return original;
 
-        if (handle == LuminaireHandle.Height)
+        switch (handle)
         {
-            var start = original.Height ?? ceiling;
-            var height = Math.Clamp(start + delta, Math.Min(start, 0.001), ceiling);
-            return height == start ? original : original with { Height = height };
+            case LuminaireHandle.Height:
+                var start = original.Height ?? ceiling;
+                var height = Math.Clamp(start + delta, Math.Min(start, 0.001), ceiling);
+                return height == start ? original : original with { Height = height };
+            case LuminaireHandle.Azimuth:
+                return (original with { Azimuth = original.Azimuth + delta }).Normalize();
+            case LuminaireHandle.Tilt:
+                return (original with { Tilt = Math.Clamp(original.Tilt + delta, 0, 180) }).Normalize();
+            case LuminaireHandle.Roll:
+            default:
+                return (original with { Roll = original.Roll + delta }).Normalize();
         }
-
-        return (handle switch
-        {
-            LuminaireHandle.Azimuth => original with { Azimuth = original.Azimuth + delta },
-            LuminaireHandle.Tilt => original with { Tilt = Math.Clamp(original.Tilt + delta, 0, 180) },
-            _ => original with { Roll = original.Roll + delta }
-        }).Normalize();
     }
 
     private void UpdatePlacementDrag(Point point)

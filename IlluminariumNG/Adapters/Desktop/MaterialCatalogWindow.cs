@@ -101,22 +101,29 @@ internal sealed class MaterialCatalogWindow : Window
         var dialog = new Window
         {
             Title = "Новый материал",
-            Content = content, SizeToContent = SizeToContent.WidthAndHeight, CanResize = false,
-            ShowInTaskbar = false, WindowStartupLocation = WindowStartupLocation.CenterOwner
+            Content = content,
+            SizeToContent = SizeToContent.WidthAndHeight,
+            CanResize = false,
+            ShowInTaskbar = false,
+            WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
         dialog.Closing += (_, args) => args.Cancel = !content.IsEnabled;
         cancel.Click += (_, _) => dialog.Close();
         save.Click += async (_, _) =>
         {
-            static double Read(TextBox input) =>
-                double.TryParse(input.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out var value)
+            static double Read(TextBox input)
+            {
+                return double.TryParse(input.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out var value)
                     ? value : double.NaN;
+            }
+
             var title = name.Text?.Trim();
             if (string.IsNullOrEmpty(title))
             {
                 feedback.Text = "Укажите название материала.";
                 return;
             }
+
             var rgb = new RgbReflectance(Read(red), Read(green), Read(blue));
             if (!rgb.IsValid)
             {
@@ -139,6 +146,7 @@ internal sealed class MaterialCatalogWindow : Window
             {
                 content.IsEnabled = true;
             }
+
             dialog.Close(material);
         };
         return await dialog.ShowDialog<CatalogMaterial?>(this);

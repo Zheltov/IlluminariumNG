@@ -13,14 +13,14 @@ internal sealed partial class SceneView
     private int _vertex = -1;
     private RoomPoint _originalVertex;
 
-    public bool HasDraft => (_drawing && _outline is not null) || _vertex >= 0 || _interiorTool is not null || _placingModel is not null;
+    public bool HasDraft => _drawing && _outline is not null || _vertex >= 0 || _interiorTool is not null || _placingModel is not null;
 
     public void BeginOutline(bool drawing)
     {
         CancelLightPlacement();
         CancelInterior();
         _drawing = drawing;
-        _outline = drawing ? [] : editor.Room.Vertices.ToList();
+        _outline = drawing ? [] : [.. editor.Room.Vertices];
         editor.RefreshUndo();
         InvalidateVisual();
     }
@@ -136,7 +136,7 @@ internal sealed partial class SceneView
     private void UpdateOutline(List<RoomPoint> candidate, OutlineVertexChange change)
     {
         editor.ApplyOutline(candidate, change);
-        _outline = editor.Room.Vertices.ToList();
+        _outline = [.. editor.Room.Vertices];
         editor.RefreshUndo();
         InvalidateVisual();
     }
@@ -146,7 +146,7 @@ internal sealed partial class SceneView
         if (_vertex < 0)
             return;
         _vertex = -1;
-        _outline = editor.Room.Vertices.ToList();
+        _outline = [.. editor.Room.Vertices];
         editor.RefreshUndo();
         InvalidateVisual();
     }
@@ -165,6 +165,7 @@ internal sealed partial class SceneView
                 var previous = vertices[(i + vertices.Count - 1) % vertices.Count];
                 context.DrawLine(pen, Project(previous.X, previous.Y), point);
             }
+
             context.DrawEllipse(Panel, pen, point, 5, 5);
         }
     }

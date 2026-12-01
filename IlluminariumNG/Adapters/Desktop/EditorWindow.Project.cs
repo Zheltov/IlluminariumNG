@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -75,7 +76,9 @@ internal sealed partial class EditorWindow
                 path += ProjectExtension;
                 if (File.Exists(path) && await ProjectDialog("Заменить файл?", Path.GetFileName(path),
                     ("Заменить", ProjectChoice.Discard), ("Отмена", ProjectChoice.Cancel)) != ProjectChoice.Discard)
+                {
                     return false;
+                }
             }
         }
 
@@ -113,7 +116,9 @@ internal sealed partial class EditorWindow
         if (previouslySaved != _scene.SavedStateId && string.Equals(path, _projectPath,
             OperatingSystem.IsWindows() || OperatingSystem.IsMacOS()
                 ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal))
+        {
             project = _scene.SnapshotProject();
+        }
 
         _projectPath = path;
         ShowProject(project);
@@ -123,7 +128,7 @@ internal sealed partial class EditorWindow
     {
         _scene.Replace(project.Room, project.Lights, project.Elements, project.Surfaces, project.Materials);
         _materials.SelectSurface(null);
-        _height.Text = Room.Height.ToString();
+        _height.Text = Room.Height.ToString(CultureInfo.CurrentCulture);
         _plan.CancelOutline();
         _plan.CancelInterior();
         _plan.CancelLightPlacement();
@@ -139,7 +144,7 @@ internal sealed partial class EditorWindow
 
         var choice = await ProjectDialog("Сохранить изменения?", "Текущий проект содержит несохранённые изменения.",
             ("Сохранить", ProjectChoice.Save), ("Отбросить", ProjectChoice.Discard), ("Отмена", ProjectChoice.Cancel));
-        return choice == ProjectChoice.Discard || (choice == ProjectChoice.Save && await SaveProject(false));
+        return choice == ProjectChoice.Discard || choice == ProjectChoice.Save && await SaveProject(false);
     }
 
     private async void OnProjectClosing(object? sender, WindowClosingEventArgs args)
@@ -151,6 +156,7 @@ internal sealed partial class EditorWindow
             args.Cancel = true;
             return;
         }
+
         if (!IsDirty)
             return;
 
@@ -195,6 +201,7 @@ internal sealed partial class EditorWindow
             button.Click += (_, _) => dialog.Close(command.Choice);
             buttons.Children.Add(button);
         }
+
         return dialog.ShowDialog<ProjectChoice>(this);
     }
 }

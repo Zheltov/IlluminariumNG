@@ -37,13 +37,15 @@ internal readonly struct LuminaireRotation
         var (sinAzimuth, cosAzimuth) = Math.SinCos(placement.Azimuth * radians);
         var (sinTilt, cosTilt) = Math.SinCos(placement.Tilt * radians);
         var (sinRoll, cosRoll) = Math.SinCos(placement.Roll * radians);
-        var tiltedX = (X: cosAzimuth * cosTilt, Y: sinAzimuth * cosTilt, Z: sinTilt);
-        var rotatedY = (X: -sinAzimuth, Y: cosAzimuth);
+        var tiltedAxisX = cosAzimuth * cosTilt;
+        var tiltedAxisY = sinAzimuth * cosTilt;
+        var tiltedAxisZ = sinTilt;
+        var (rotatedYAxisX, rotatedYAxisY) = (-sinAzimuth, cosAzimuth);
 
-        Across = (cosRoll * tiltedX.X - sinRoll * rotatedY.X,
-            cosRoll * tiltedX.Y - sinRoll * rotatedY.Y, cosRoll * tiltedX.Z);
-        Side = (sinRoll * tiltedX.X + cosRoll * rotatedY.X,
-            sinRoll * tiltedX.Y + cosRoll * rotatedY.Y, sinRoll * tiltedX.Z);
+        Across = (cosRoll * tiltedAxisX - sinRoll * rotatedYAxisX,
+            cosRoll * tiltedAxisY - sinRoll * rotatedYAxisY, cosRoll * tiltedAxisZ);
+        Side = (sinRoll * tiltedAxisX + cosRoll * rotatedYAxisX,
+            sinRoll * tiltedAxisY + cosRoll * rotatedYAxisY, sinRoll * tiltedAxisZ);
         Axis = (cosAzimuth * sinTilt, sinAzimuth * sinTilt, -cosTilt);
     }
 

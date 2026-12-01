@@ -22,7 +22,7 @@ internal sealed class EmbreeVisibilityFactory : IRayVisibilityFactory
     }
 }
 
-internal sealed unsafe class EmbreeVisibility : IRayVisibility
+internal sealed unsafe partial class EmbreeVisibility : IRayVisibility
 {
     private readonly ShadowGeometry _geometry;
     private readonly double _originX;
@@ -45,7 +45,7 @@ internal sealed unsafe class EmbreeVisibility : IRayVisibility
             _scene = Native.rtcNewScene(_device);
             Check(_scene != 0);
             Native.rtcSetSceneFlags(_scene, 1 << 2); // RTC_SCENE_FLAG_ROBUST
-            AddMesh(geometry.Quads(cancellation).ToArray(), cancellation);
+            AddMesh([.. geometry.Quads(cancellation)], cancellation);
             CommitScene(cancellation);
         }
         catch
@@ -146,9 +146,15 @@ internal sealed unsafe class EmbreeVisibility : IRayVisibility
         var inset = ShadowGeometry.EndpointTolerance / length;
         *ray = new Ray
         {
-            X = (float)(source.X - _originX), Y = (float)(source.Y - _originY), Z = (float)source.Z,
-            Near = (float)inset, Far = Math.Min((float)(1 - inset), float.BitDecrement(1)),
-            Dx = (float)dx, Dy = (float)dy, Dz = (float)dz, Mask = uint.MaxValue
+            X = (float)(source.X - _originX),
+            Y = (float)(source.Y - _originY),
+            Z = (float)source.Z,
+            Near = (float)inset,
+            Far = Math.Min((float)(1 - inset), float.BitDecrement(1)),
+            Dx = (float)dx,
+            Dy = (float)dy,
+            Dz = (float)dz,
+            Mask = uint.MaxValue
         };
         Native.rtcOccluded1(_scene, ray, 0);
         return ray->Far < 0 || _geometry.BlocksDegenerateSegment(source, target, inset);
@@ -171,6 +177,7 @@ internal sealed unsafe class EmbreeVisibility : IRayVisibility
             Native.rtcReleaseScene(_scene);
             _scene = 0;
         }
+
         if (_device != 0)
         {
             Native.rtcReleaseDevice(_device);
@@ -187,11 +194,14 @@ internal sealed unsafe class EmbreeVisibility : IRayVisibility
         public uint Mask, Id, Flags;
     }
 
-    private static class Native
+    private static partial class Native
     {
         private const string Library = "embree4";
 
-        static Native() => NativeLibrary.SetDllImportResolver(typeof(Native).Assembly, Resolve);
+        static Native()
+        {
+            NativeLibrary.SetDllImportResolver(typeof(Native).Assembly, Resolve);
+        }
 
         private static nint Resolve(string name, Assembly assembly, DllImportSearchPath? searchPath)
         {
@@ -207,26 +217,27 @@ internal sealed unsafe class EmbreeVisibility : IRayVisibility
             return 0;
         }
 
-        [DllImport(Library)] public static extern nint rtcNewDevice(nint config);
-        [DllImport(Library)] public static extern void rtcReleaseDevice(nint device);
-        [DllImport(Library)] public static extern int rtcGetDeviceError(nint device);
-        [DllImport(Library)] public static extern nint rtcGetDeviceLastErrorMessage(nint device);
-        [DllImport(Library)] public static extern nint rtcNewScene(nint device);
-        [DllImport(Library)] public static extern void rtcReleaseScene(nint scene);
-        [DllImport(Library)] public static extern void rtcSetSceneFlags(nint scene, int flags);
+        [LibraryImport(Library)] public static partial nint rtcNewDevice(nint config);
+        [LibraryImport(Library)] public static partial void rtcReleaseDevice(nint device);
+        [LibraryImport(Library)] public static partial int rtcGetDeviceError(nint device);
+        [LibraryImport(Library)] public static partial nint rtcGetDeviceLastErrorMessage(nint device);
+        [LibraryImport(Library)] public static partial nint rtcNewScene(nint device);
+        [LibraryImport(Library)] public static partial void rtcReleaseScene(nint scene);
+        [LibraryImport(Library)] public static partial void rtcSetSceneFlags(nint scene, int flags);
         [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
         [return: MarshalAs(UnmanagedType.I1)]
         public delegate bool ProgressMonitor(nint context, double progress);
 
-        [DllImport(Library)]
-        public static extern void rtcSetSceneProgressMonitorFunction(nint scene, ProgressMonitor? monitor, nint context);
-        [DllImport(Library)] public static extern void rtcCommitScene(nint scene);
-        [DllImport(Library)] public static extern nint rtcNewGeometry(nint device, int type);
-        [DllImport(Library)] public static extern void rtcReleaseGeometry(nint geometry);
-        [DllImport(Library)] public static extern nint rtcSetNewGeometryBuffer(nint geometry, int type, uint slot,
+        [LibraryImport(Library)]
+        public static partial void rtcSetSceneProgressMonitorFunction(nint scene, ProgressMonitor? monitor, nint context);
+        [LibraryImport(Library)] public static partial void rtcCommitScene(nint scene);
+        [LibraryImport(Library)] public static partial nint rtcNewGeometry(nint device, int type);
+        [LibraryImport(Library)] public static partial void rtcReleaseGeometry(nint geometry);
+        [LibraryImport(Library)]
+        public static partial nint rtcSetNewGeometryBuffer(nint geometry, int type, uint slot,
             int format, nuint stride, nuint count);
-        [DllImport(Library)] public static extern void rtcCommitGeometry(nint geometry);
-        [DllImport(Library)] public static extern uint rtcAttachGeometry(nint scene, nint geometry);
-        [DllImport(Library)] public static extern void rtcOccluded1(nint scene, Ray* ray, nint arguments);
+        [LibraryImport(Library)] public static partial void rtcCommitGeometry(nint geometry);
+        [LibraryImport(Library)] public static partial uint rtcAttachGeometry(nint scene, nint geometry);
+        [LibraryImport(Library)] public static partial void rtcOccluded1(nint scene, Ray* ray, nint arguments);
     }
 }

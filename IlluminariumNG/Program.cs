@@ -3,8 +3,8 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Styling;
 using Avalonia.Themes.Fluent;
 using IlluminariumNG.Adapters.Desktop;
-using IlluminariumNG.Adapters.Files;
 using IlluminariumNG.Adapters.Embree;
+using IlluminariumNG.Adapters.Files;
 using IlluminariumNG.Application;
 
 namespace IlluminariumNG;

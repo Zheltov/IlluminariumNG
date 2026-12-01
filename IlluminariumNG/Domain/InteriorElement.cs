@@ -86,7 +86,7 @@ internal static class InteriorGeometry
     {
         WallPanel[] panels = [new(0, length, 0, height)];
         foreach (var opening in openings)
-            panels = panels.SelectMany(panel => panel.Subtract(opening.Bounds)).ToArray();
+            panels = [.. panels.SelectMany(panel => panel.Subtract(opening.Bounds))];
         return panels;
     }
 
@@ -108,11 +108,16 @@ internal static class InteriorGeometry
                     var bounds = opening.Cut.Bounds;
                     if (opening.Wall < 0 || opening.Wall >= room.Vertices.Count ||
                         !Fits(bounds, room.Wall(opening.Wall).Length, room.Height))
+                    {
                         return "Проём должен целиком помещаться в выбранной стене.";
+                    }
 
                     for (var previous = 0; previous < index; previous++)
+                    {
                         if (elements[previous] is WallOpening other && other.Wall == opening.Wall && bounds.Overlaps(other.Cut.Bounds))
                             return "Проёмы на одной стене пересекаются.";
+                    }
+
                     break;
                 case Partition partition:
                     if (!room.ContainsSegment(partition.Start, partition.End, requireInterior: true))
@@ -123,21 +128,28 @@ internal static class InteriorGeometry
                         if (!Fits(cut, partition.Span.Length, partition.Height))
                             return "Проём должен целиком помещаться в перегородке.";
                         for (var j = 0; j < i; j++)
+                        {
                             if (cut.Overlaps(partition.Openings[j].Bounds))
                                 return "Проёмы в одной перегородке пересекаются.";
+                        }
                     }
+
                     break;
                 case BoxObstacle obstacle:
                     var corners = obstacle.Footprint();
                     if (!(corners[0].X < corners[2].X && corners[0].Y < corners[2].Y) ||
                         !Enumerable.Range(0, corners.Length).All(i =>
                             room.ContainsSegment(corners[i], corners[(i + 1) % corners.Length])))
+                    {
                         return "Прямоугольное основание препятствия должно целиком помещаться в помещении.";
+                    }
+
                     break;
                 default:
                     return "Неизвестный тип элемента помещения.";
             }
         }
+
         return null;
     }
 }

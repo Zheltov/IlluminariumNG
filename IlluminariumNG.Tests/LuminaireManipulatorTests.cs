@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -50,14 +51,16 @@ public class LuminaireManipulatorTests
                 var undo = (MenuItem)((MenuItem)menu.Items[1]!).Items[0]!;
                 var original = window.Lights[0];
                 var other = window.Lights[1];
-                Point Handle(LuminaireHandle handle) =>
-                    orbit.TranslatePoint(orbit.HandleCenter(orbit.Marker(window.Lights[0]), handle), window)!.Value;
+                Point Handle(LuminaireHandle handle)
+                {
+                    return orbit.TranslatePoint(orbit.HandleCenter(orbit.Marker(window.Lights[0]), handle), window)!.Value;
+                }
 
                 var start = Handle(LuminaireHandle.Height);
                 var lower = start + orbit.HandleMotion(original, LuminaireHandle.Height) * -0.5;
                 window.MouseDown(start, MouseButton.Left);
                 window.MouseMove(lower, RawInputModifiers.LeftMouseButton);
-                Assert.That(double.Parse(heightField.Text!), Is.EqualTo(window.Room.Height - 0.5).Within(0.03));
+                Assert.That(double.Parse(heightField.Text!, CultureInfo.CurrentCulture), Is.EqualTo(window.Room.Height - 0.5).Within(0.03));
                 Assert.That(window.Lights[0], Is.SameAs(original), "Preview does not alter the scene");
                 window.MouseUp(lower, MouseButton.Left);
                 Assert.That(window.Lights[0].Placement.Height, Is.EqualTo(window.Room.Height - 0.5).Within(0.03));
@@ -65,7 +68,7 @@ public class LuminaireManipulatorTests
                 Assert.That(undo.IsEnabled, Is.True);
                 undo.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 Assert.That(window.Lights[0], Is.SameAs(original));
-                Assert.That(double.Parse(heightField.Text!), Is.EqualTo(window.Room.Height));
+                Assert.That(double.Parse(heightField.Text!, CultureInfo.CurrentCulture), Is.EqualTo(window.Room.Height));
                 Assert.That(undo.IsEnabled, Is.False);
 
                 var cameraStart = orbit.TranslatePoint(new Point(20, 35), window)!.Value;
@@ -97,22 +100,22 @@ public class LuminaireManipulatorTests
                 var rolled = start + orbit.HandleMotion(original, LuminaireHandle.Roll) * 30;
                 window.MouseDown(start, MouseButton.Left);
                 window.MouseMove(rolled, RawInputModifiers.LeftMouseButton);
-                Assert.That(double.Parse(rollField.Text!), Is.EqualTo(30).Within(2));
+                Assert.That(double.Parse(rollField.Text!, CultureInfo.CurrentCulture), Is.EqualTo(30).Within(2));
                 window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape });
                 window.MouseUp(rolled, MouseButton.Left);
                 Assert.That(window.Lights[0], Is.SameAs(original));
-                Assert.That(double.Parse(rollField.Text!), Is.Zero);
+                Assert.That(double.Parse(rollField.Text!, CultureInfo.CurrentCulture), Is.Zero);
 
                 start = Handle(LuminaireHandle.Roll);
                 rolled = start + orbit.HandleMotion(original, LuminaireHandle.Roll) * 30;
                 window.MouseDown(start, MouseButton.Left);
                 window.MouseMove(rolled, RawInputModifiers.LeftMouseButton);
-                Assert.That(double.Parse(rollField.Text!), Is.EqualTo(30).Within(2));
+                Assert.That(double.Parse(rollField.Text!, CultureInfo.CurrentCulture), Is.EqualTo(30).Within(2));
                 viewport.SelectedIndex = 0;
                 window.UpdateLayout();
                 window.MouseUp(rolled, MouseButton.Left);
                 Assert.That(window.Lights[0], Is.SameAs(original));
-                Assert.That(double.Parse(rollField.Text!), Is.Zero);
+                Assert.That(double.Parse(rollField.Text!, CultureInfo.CurrentCulture), Is.Zero);
                 viewport.SelectedIndex = 1;
                 window.UpdateLayout();
 
@@ -120,7 +123,7 @@ public class LuminaireManipulatorTests
                 rolled = start + orbit.HandleMotion(original, LuminaireHandle.Roll) * 30;
                 window.MouseDown(start, MouseButton.Left);
                 window.MouseMove(rolled, RawInputModifiers.LeftMouseButton);
-                Assert.That(double.Parse(rollField.Text!), Is.EqualTo(30).Within(2));
+                Assert.That(double.Parse(rollField.Text!, CultureInfo.CurrentCulture), Is.EqualTo(30).Within(2));
                 mode.SelectedIndex = 0;
                 window.UpdateLayout();
                 window.MouseUp(rolled, MouseButton.Left);
@@ -132,14 +135,13 @@ public class LuminaireManipulatorTests
                 window.UpdateLayout();
                 window.Select(0);
 
-
                 start = Handle(LuminaireHandle.Roll);
                 window.MouseDown(start, MouseButton.Left);
                 window.MouseMove(rolled, RawInputModifiers.LeftMouseButton);
                 orbit.StopInteraction();
                 window.MouseUp(rolled, MouseButton.Left);
                 Assert.That(window.Lights[0], Is.SameAs(original));
-                Assert.That(double.Parse(rollField.Text!), Is.Zero);
+                Assert.That(double.Parse(rollField.Text!, CultureInfo.CurrentCulture), Is.Zero);
 
                 start = Handle(LuminaireHandle.Roll);
                 window.MouseDown(start, MouseButton.Left);
@@ -155,11 +157,11 @@ public class LuminaireManipulatorTests
                 apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.That(window.Lights[0].Placement.Roll, Is.EqualTo(45));
                 window.Select(1);
-                Assert.That(double.Parse(rollField.Text!), Is.Zero);
+                Assert.That(double.Parse(rollField.Text!, CultureInfo.CurrentCulture), Is.Zero);
                 window.Select(0);
-                Assert.That(double.Parse(rollField.Text!), Is.EqualTo(45));
+                Assert.That(double.Parse(rollField.Text!, CultureInfo.CurrentCulture), Is.EqualTo(45));
                 undo.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                Assert.That(double.Parse(rollField.Text!), Is.Zero);
+                Assert.That(double.Parse(rollField.Text!, CultureInfo.CurrentCulture), Is.Zero);
                 return true;
             }
             finally
@@ -284,8 +286,8 @@ public class LuminaireManipulatorTests
                     var ceiling = window.GetVisualDescendants().OfType<CheckBox>()
                         .Single(box => Equals(box.Content, "У потолка"));
                     ceiling.IsChecked = false;
-                    height.Text = (index + 1).ToString();
-                    roll.Text = (30 + index * 45).ToString();
+                    height.Text = (index + 1).ToString(CultureInfo.CurrentCulture);
+                    roll.Text = (30 + index * 45).ToString(CultureInfo.CurrentCulture);
                     apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 }
 
@@ -300,7 +302,7 @@ public class LuminaireManipulatorTests
                 while (window.Result is null)
                     await Task.Delay(5, timeout.Token);
                 var originalMap = window.Result;
-                var project = new LightingProject(window.Room, window.Lights.ToArray());
+                var project = new LightingProject(window.Room, [.. window.Lights]);
                 var projectPath = Path.Combine(directory.FullName, "portable.json");
                 await adapter.SaveAsync(projectPath, project);
                 File.Delete(iesPath);
@@ -311,8 +313,11 @@ public class LuminaireManipulatorTests
                     Is.EqualTo(project.Lights.Select(light => light.Placement)));
                 var reopenedMap = Illuminance.Calculate(reopened.Room, reopened.Lights, timeout.Token);
                 for (var x = 0; x < Illuminance.Columns; x++)
-                for (var y = 0; y < Illuminance.Rows; y++)
-                    Assert.That(reopenedMap[x, y], Is.EqualTo(originalMap[x, y]).Within(1e-6));
+                {
+                    for (var y = 0; y < Illuminance.Rows; y++)
+                        Assert.That(reopenedMap[x, y], Is.EqualTo(originalMap[x, y]).Within(1e-6));
+                }
+
                 return true;
             }
             finally

@@ -118,7 +118,7 @@ public class LuminaireCatalogTests
         private readonly List<CatalogModel> _models = [];
         public bool Fail { get; set; }
 
-        public IReadOnlyList<CatalogModel> Load() => _models.ToArray();
+        public IReadOnlyList<CatalogModel> Load() => [.. _models];
 
         public void Add(CatalogModel model)
         {

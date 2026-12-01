@@ -13,6 +13,9 @@ namespace IlluminariumNG.Tests;
 
 public class SceneViewportTests
 {
+    private static readonly string[] ViewHeaders = ["Вид сверху", "3D"];
+    private static readonly string[] GeometryTools = ["Править вершины", "Проём", "Перегородка", "Препятствие"];
+
     [Test]
     public async Task SwitchingViewportKeepsSelectionCamerasAndDraft()
     {
@@ -31,10 +34,14 @@ public class SceneViewportTests
 
                 var viewport = layout.Children.OfType<TabControl>().Single();
                 var tabs = viewport.Items.Cast<TabItem>().ToArray();
-                Assert.That(tabs.Select(tab => tab.Header), Is.EqualTo(new[] { "Вид сверху", "3D" }));
+                Assert.That(tabs.Select(tab => tab.Header), Is.EqualTo(ViewHeaders));
                 Assert.That(viewport.SelectedIndex, Is.Zero);
 
-                SceneView ActiveView() => viewport.GetVisualDescendants().OfType<SceneView>().Single();
+                SceneView ActiveView()
+                {
+                    return viewport.GetVisualDescendants().OfType<SceneView>().Single();
+                }
+
                 void Click(Point point)
                 {
                     window.MouseDown(point, MouseButton.Left);
@@ -52,17 +59,26 @@ public class SceneViewportTests
                 var mode = window.GetVisualDescendants().OfType<TabControl>().Single(tab => tab.Name == "WorkMode");
                 Assert.That(((TabItem)mode.SelectedItem!).Header, Is.EqualTo("Геометрия"));
 
-                Button? FindTool(string label) => window.GetVisualDescendants().OfType<Button>()
+                Button? FindTool(string label)
+                {
+                    return window.GetVisualDescendants().OfType<Button>()
                     .SingleOrDefault(button => Equals(button.Content, label));
+                }
 
-                Button Tool(string label) => FindTool(label)!;
+                Button Tool(string label)
+                {
+                    return FindTool(label)!;
+                }
 
                 var toolsPane = layout.Children.OfType<Border>().Single(border => border.Name == "ToolsPane");
                 Assert.That(toolsPane.Bounds.Right, Is.LessThan(viewport.Bounds.Left));
                 Assert.That(toolsPane.Bounds.Bottom, Is.EqualTo(viewport.Bounds.Bottom).Within(1));
                 Assert.That(((TabItem)mode.SelectedItem!).Content, Is.TypeOf<ScrollViewer>());
 
-                void RunTool(string label) => Tool(label).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                void RunTool(string label)
+                {
+                    Tool(label).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
 
                 var plan = ActiveView();
                 var light = window.Lights[0];
@@ -153,6 +169,7 @@ public class SceneViewportTests
                     window.Select(0);
                     RunTool("Удалить");
                 }
+
                 mode.SelectedIndex = 0;
                 window.UpdateLayout();
                 Assert.That(viewport.SelectedIndex, Is.EqualTo(1));
@@ -178,13 +195,14 @@ public class SceneViewportTests
                 Assert.That(window.Room.Vertices, Has.Count.EqualTo(3));
                 Assert.That(plan.HasDraft, Is.False);
 
-                foreach (var tool in new[] { "Править вершины", "Проём", "Перегородка", "Препятствие" })
+                foreach (var tool in GeometryTools)
                 {
                     SelectTab(1);
                     RunTool(tool);
                     window.UpdateLayout();
                     Assert.That(ActiveView(), Is.SameAs(plan), tool);
                 }
+
                 window.Width = window.MinWidth;
                 window.Height = window.MinHeight;
                 window.UpdateLayout();

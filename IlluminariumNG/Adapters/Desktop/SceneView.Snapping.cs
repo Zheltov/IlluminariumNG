@@ -15,8 +15,10 @@ internal sealed partial class SceneView
     private IEnumerable<RoomPoint> SnapCandidates()
     {
         for (var index = 0; index < editor.Room.Vertices.Count; index++)
+        {
             if (index != _vertex)
                 yield return editor.Room.Vertices[index];
+        }
 
         foreach (var element in editor.InteriorElements)
         {
@@ -36,10 +38,13 @@ internal sealed partial class SceneView
                         yield return start;
                         yield return end;
                     }
+
                     break;
                 case BoxObstacle box:
                     foreach (var corner in box.Footprint())
                         yield return corner;
+                    break;
+                default:
                     break;
             }
         }
@@ -78,10 +83,14 @@ internal sealed partial class SceneView
                 ? host.Span.At(SnapOffset(host.Span, fraction * host.Span.Length, host.Span.Length - width))
                 : null);
         }
-        else if ((_outline is not null && _drawing) || _interiorTool is not null || _placingModel is not null)
+        else if (_outline is not null && _drawing || _interiorTool is not null || _placingModel is not null)
+        {
             PreviewSnap(SnapPoint(OutlinePoint(pointer)));
+        }
         else
+        {
             ClearSnapPreview();
+        }
     }
 
     private void DrawSnapPreview(DrawingContext context)

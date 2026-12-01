@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Media;
-using IlluminariumNG.Application;
 using IlluminariumNG.Domain;
 
 namespace IlluminariumNG.Adapters.Desktop;
@@ -75,19 +74,19 @@ internal sealed partial class SceneView
         OpeningHostAt(Point position)
     {
         var room = editor.Room;
-        var closest = Enumerable.Range(0, room.Vertices.Count)
-            .Select(i => (Index: i, IsPartition: false, Span: room.Wall(i), Height: room.Height))
+        var (Host, Hit) = Enumerable.Range(0, room.Vertices.Count)
+            .Select(i => (Index: i, IsPartition: false, Span: room.Wall(i), room.Height))
             .Concat(editor.InteriorElements.Select((element, i) => (element, i))
                 .Where(item => item.element is Partition)
                 .Select(item =>
                 {
                     var partition = (Partition)item.element;
-                    return (Index: item.i, IsPartition: true, Span: partition.Span, Height: partition.Height);
+                    return (Index: item.i, IsPartition: true, partition.Span, partition.Height);
                 }))
             .Select(host => (Host: host, Hit: SegmentHit(At(host.Span.Start), At(host.Span.End), position)))
             .MinBy(item => item.Hit.Distance);
 
-        return (closest.Host, closest.Hit.Distance, closest.Hit.Fraction);
+        return (Host, Hit.Distance, Hit.Fraction);
     }
 
     private Point At(RoomPoint point, double height = 0) => Project(point.X, point.Y, height);
@@ -129,6 +128,7 @@ internal sealed partial class SceneView
             if (SegmentHit(At(start), At(end), point).Distance <= 10)
                 return new(index);
         }
+
         return null;
     }
 
@@ -148,7 +148,10 @@ internal sealed partial class SceneView
                 .Select((element, index) => (element, index))
                 .Where(item => item.element is not WallOpening)
                 .OrderBy(item => InteriorDepth(item.element)))
+            {
                 DrawInteriorVolume(context, element, index);
+            }
+
             return;
         }
 
@@ -157,7 +160,9 @@ internal sealed partial class SceneView
             var element = editor.InteriorElements[index];
             var pen = new Pen(editor.SelectedInterior == new InteriorSelection(index) ? Accent : element is WallOpening ? OpeningMark : White, 3);
             if (element is BoxObstacle box)
-                Polygon(context, ObjectFill, pen, box.Footprint().Select(p => At(p)).ToArray());
+            {
+                Polygon(context, ObjectFill, pen, [.. box.Footprint().Select(p => At(p))]);
+            }
             else
             {
                 var (start, end) = FootprintLine(element);
@@ -190,11 +195,16 @@ internal sealed partial class SceneView
         if (element is Partition partition)
         {
             if (partition.Openings.IsEmpty)
+            {
                 DrawVerticalFace(context, partition.Start, partition.End, 0, partition.Height, ObjectFill, pen);
+            }
             else
+            {
                 DrawCutSurface(context, partition.Span, partition.Height, ObjectFill,
                     partition.Openings.Select((cut, opening) =>
                         (cut, editor.SelectedInterior == new InteriorSelection(index, opening) ? new Pen(Accent, 2) : pen)));
+            }
+
             return;
         }
 
@@ -208,7 +218,7 @@ internal sealed partial class SceneView
                 DrawVerticalFace(context, start, end, 0, box.Height, ObjectFill, pen);
         }
 
-        Polygon(context, ObjectTop, pen, corners.Select(p => At(p, box.Height)).ToArray());
+        Polygon(context, ObjectTop, pen, [.. corners.Select(p => At(p, box.Height))]);
     }
 
     private double Across(RoomPoint start, RoomPoint end) =>

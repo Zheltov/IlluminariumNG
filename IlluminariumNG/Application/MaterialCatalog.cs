@@ -19,7 +19,7 @@ internal sealed class MaterialCatalogViewModel(IMaterialCatalogStore store)
     public IReadOnlyList<CatalogMaterial> Matches(string query)
     {
         query = query.Trim();
-        return _materials.Where(material => material.Name.Contains(query, StringComparison.OrdinalIgnoreCase)).ToArray();
+        return [.. _materials.Where(material => material.Name.Contains(query, StringComparison.OrdinalIgnoreCase))];
     }
 
     public async Task Save(CatalogMaterial material)

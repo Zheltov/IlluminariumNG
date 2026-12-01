@@ -71,7 +71,9 @@ internal sealed partial class EditorWindow
         placement = default;
         if (!double.TryParse(azimuth, out var a) || !double.TryParse(tilt, out var t) ||
             !double.TryParse(roll, out var r))
+        {
             return false;
+        }
 
         double? fixedHeight = null;
         if (!atCeiling)
@@ -127,6 +129,7 @@ internal sealed partial class EditorWindow
                 _atCeiling.IsChecked = false;
                 _lightHeight.Text = _azimuth.Text = _tilt.Text = _roll.Text = "";
             }
+
             return;
         }
 

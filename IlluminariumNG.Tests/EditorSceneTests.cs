@@ -1,8 +1,8 @@
 using System.Numerics;
-using NUnit.Framework;
 using IlluminariumNG.Adapters.Files;
 using IlluminariumNG.Application;
 using IlluminariumNG.Domain;
+using NUnit.Framework;
 
 namespace IlluminariumNG.Tests;
 
@@ -57,14 +57,14 @@ public class EditorSceneTests
         var scene = new EditorScene(original, [lamp]);
         scene.TryPublishResult(scene.Revision, Map);
 
-        (IEnumerable<RoomPoint> Outline, double Height) candidate = reason switch
+        (IEnumerable<RoomPoint> Outline, var Height) = reason switch
         {
             "invalid contour" => (new RoomPoint[] { new(0, 0), new(3, 3), new(0, 3), new(3, 0) }, 3),
             "invalid height" => (original.Vertices, 0.8),
             _ => (RoomTests.Concave(), 3)
         };
 
-        Assert.That(scene.TryApplyOutline(candidate.Outline, candidate.Height, out var error), Is.False);
+        Assert.That(scene.TryApplyOutline(Outline, Height, out var error), Is.False);
         Assert.That(error, Is.Not.Empty);
         Assert.That(scene.Room, Is.SameAs(original));
         Assert.That(scene.Lights.Single(), Is.SameAs(lamp));
@@ -78,7 +78,7 @@ public class EditorSceneTests
         var room = new Room(8, 6);
         var scene = new EditorScene(room, []);
         scene.TryPublishResult(scene.Revision, Map);
-        Assert.That(scene.TryApplyOutline(room.Vertices.ToArray(), room.Height, out _), Is.True);
+        Assert.That(scene.TryApplyOutline([.. room.Vertices], room.Height, out _), Is.True);
         Assert.That(scene.Revision, Is.Zero);
         Assert.That(scene.Result, Is.SameAs(Map));
     }
@@ -116,7 +116,7 @@ public class EditorSceneTests
         var scene = new EditorScene(new Room(8, 6), [new Luminaire(new Vector2(6, 5), Photometry.Sample)]);
         var revision = scene.Revision;
         scene.TryPublishResult(revision, Map);
-        using var file = ProjectFileTests.Json("""
+        using var file = ProjectFileTests.Json(/*lang=json,strict*/ """
             {"formatVersion":1,"width":4,"depth":3,"lights":[]}
             """);
 

@@ -59,7 +59,11 @@ public class CalculationProgressTests
                 var button = window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Рассчитать"));
                 var bar = window.GetVisualDescendants().OfType<ProgressBar>().Single(b => b.Name == "CalculationProgress");
                 var phase = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "CalculationPhase");
-                void Click(Button control) => control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                void Click(Button control)
+                {
+                    control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                }
+
                 async Task WaitFor(Func<bool> condition)
                 {
                     while (!condition())
@@ -92,7 +96,10 @@ public class CalculationProgressTests
                         .Single(b => Equals(b.Content, "Задать высоту")));
                 }
                 else
+                {
                     Click(button);
+                }
+
                 Assert.That(phase.Text, Is.EqualTo("Отмена…"));
                 Assert.That(button.IsEnabled, Is.False);
                 await WaitFor(() => Equals(button.Content, "Рассчитать"));

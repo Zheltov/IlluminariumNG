@@ -28,12 +28,21 @@ public class ProjectMaterialEditorTests
             window.Show();
             try
             {
-                static T Find<T>(Window owner, string name) where T : Control =>
-                    owner.GetVisualDescendants().OfType<T>().Single(view => view.Name == name);
-                static void Click(Window owner, string name) =>
+                static T Find<T>(Window owner, string name) where T : Control
+                {
+                    return owner.GetVisualDescendants().OfType<T>().Single(view => view.Name == name);
+                }
+
+                static void Click(Window owner, string name)
+                {
                     Find<Button>(owner, name).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                static void Select(ComboBox selector, string item) =>
+                }
+
+                static void Select(ComboBox selector, string item)
+                {
                     selector.SelectedItem = selector.Items.Cast<object>().Single(value => value.ToString() == item);
+                }
+
                 static void OpenMaterials(Window owner)
                 {
                     var tabs = Find<TabControl>(owner, "WorkMode");
@@ -83,7 +92,7 @@ public class ProjectMaterialEditorTests
                 undo.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 Assert.That(surfaces.SelectedItem?.ToString(), Is.EqualTo("Потолок · Белая матовая"));
 
-                Assert.That(surfaces.Items.Cast<object>().Count(item => item.ToString()!.EndsWith(" · Васильковая краска")), Is.EqualTo(2));
+                Assert.That(surfaces.Items.Cast<object>().Count(item => item.ToString()!.EndsWith(" · Васильковая краска", StringComparison.CurrentCulture)), Is.EqualTo(2));
 
                 var path = Path.Combine(directory.FullName, "materials.lighting.json");
                 Assert.That(await window.SaveProjectToPath(path), Is.True);

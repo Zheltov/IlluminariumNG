@@ -24,8 +24,12 @@ public class MaterialCatalogEditorTests
             var file = new JsonProjectFile();
             var luminaires = new LuminaireCatalogViewModel(new SqliteLuminaireCatalog(Path.Combine(directory.FullName, "lights.db")));
             var path = Path.Combine(directory.FullName, "materials.db");
-            EditorWindow NewEditor() => new(file, luminaires,
+            EditorWindow NewEditor()
+            {
+                return new(file, luminaires,
                 materialCatalog: new MaterialCatalogViewModel(new SqliteMaterialCatalog(path)));
+            }
+
             var source = NewEditor();
             var target = NewEditor();
             var reopened = new EditorWindow(file, luminaires);
@@ -134,6 +138,7 @@ public class MaterialCatalogEditorTests
                 reopened.Hide();
                 directory.Delete(true);
             }
+
             return true;
         }, timeout.Token);
     }
@@ -186,6 +191,7 @@ public class MaterialCatalogEditorTests
                 window.Hide();
                 directory.Delete(true);
             }
+
             return true;
         }, timeout.Token);
     }

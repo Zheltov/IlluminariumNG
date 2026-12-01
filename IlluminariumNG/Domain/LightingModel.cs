@@ -52,7 +52,9 @@ internal sealed record Photometry(double[] Vertical, double[] Horizontal, double
 
         if (vertical < Vertical[0] || vertical > Vertical[^1] ||
             Horizontal.Length > 1 && (horizontal < Horizontal[0] || horizontal > Horizontal[^1]))
+        {
             return 0;
+        }
 
         var (v0, v1, t) = Interval(Vertical, vertical);
         var (h0, h1, u) = Interval(Horizontal, horizontal);
@@ -65,7 +67,9 @@ internal sealed record Photometry(double[] Vertical, double[] Horizontal, double
     {
         if (vertical.Length < 2 || horizontal.Length < 1 ||
             !Increasing(vertical) || !Increasing(horizontal))
+        {
             return false;
+        }
 
         return type switch
         {
@@ -116,42 +120,45 @@ internal static class Illuminance
         var total = grid.Columns * grid.Rows;
         var lastPercent = -1;
         for (var y = 0; y < grid.Rows; y++)
-        for (var x = 0; x < grid.Columns; x++)
         {
-            cancellation.ThrowIfCancellationRequested();
-            if (progress is not null)
-            {
-                var percent = (y * grid.Columns + x) * 100 / total;
-                if (percent != lastPercent)
-                {
-                    progress.Report(percent);
-                    lastPercent = percent;
-                }
-            }
-            var point = grid.At(x + 0.5, y + 0.5);
-            if (point.Z < 0 || point.Z > room.Height || !room.Contains(new RoomPoint(point.X, point.Y)))
-            {
-                result[x, y] = double.NaN;
-                continue;
-            }
-
-            foreach (var light in sources)
+            for (var x = 0; x < grid.Columns; x++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var dx = point.X - light.Position.X;
-                var dy = point.Y - light.Position.Y;
-                var dz = point.Z - light.Height;
-                var incidence = -(dx * grid.Normal.X + dy * grid.Normal.Y + dz * grid.Normal.Z);
-                if (incidence <= 0)
-                    continue;
+                if (progress is not null)
+                {
+                    var percent = (y * grid.Columns + x) * 100 / total;
+                    if (percent != lastPercent)
+                    {
+                        progress.Report(percent);
+                        lastPercent = percent;
+                    }
+                }
 
-                if (visibility?.IsBlocked(new ScenePoint(light.Position.X, light.Position.Y, light.Height), point) == true)
+                var point = grid.At(x + 0.5, y + 0.5);
+                if (point.Z < 0 || point.Z > room.Height || !room.Contains(new RoomPoint(point.X, point.Y)))
+                {
+                    result[x, y] = double.NaN;
                     continue;
+                }
 
-                var distance = Math.Sqrt(dx * dx + dy * dy + dz * dz);
-                var cosine = incidence / distance;
-                var (gamma, azimuth) = light.Rotation.LocalAngles(dx, dy, dz, distance);
-                result[x, y] += light.Distribution.Intensity(gamma, azimuth) * cosine / (distance * distance);
+                foreach (var (Position, Distribution, Height, Rotation) in sources)
+                {
+                    cancellation.ThrowIfCancellationRequested();
+                    var dx = point.X - Position.X;
+                    var dy = point.Y - Position.Y;
+                    var dz = point.Z - Height;
+                    var incidence = -(dx * grid.Normal.X + dy * grid.Normal.Y + dz * grid.Normal.Z);
+                    if (incidence <= 0)
+                        continue;
+
+                    if (visibility?.IsBlocked(new ScenePoint(Position.X, Position.Y, Height), point) == true)
+                        continue;
+
+                    var distance = Math.Sqrt(dx * dx + dy * dy + dz * dz);
+                    var cosine = incidence / distance;
+                    var (gamma, azimuth) = Rotation.LocalAngles(dx, dy, dz, distance);
+                    result[x, y] += Distribution.Intensity(gamma, azimuth) * cosine / (distance * distance);
+                }
             }
         }
 

@@ -12,6 +12,9 @@ namespace IlluminariumNG.Tests;
 
 public class EditorMenuTests
 {
+    private static readonly string[] MenuHeaders = ["Файл", "Правка", "Каталог…"];
+    private static readonly string[] FileMenuHeaders = ["Открыть…", "Сохранить", "Сохранить как…"];
+
     [Test]
     public async Task TopMenuProvidesProjectCommandsAndRespectsKeyboardUndo()
     {
@@ -35,11 +38,11 @@ public class EditorMenuTests
                 await WaitForEditor();
                 var menu = layout.Children.OfType<Menu>().Single();
                 var groups = menu.Items.Cast<MenuItem>().ToArray();
-                Assert.That(groups.Select(item => item.Header), Is.EqualTo(new[] { "Файл", "Правка", "Каталог…" }));
+                Assert.That(groups.Select(item => item.Header), Is.EqualTo(MenuHeaders));
                 Assert.That(Grid.GetRow(menu), Is.Zero);
                 var file = groups[0].Items.Cast<MenuItem>().ToArray();
                 Assert.That(file.Select(item => item.Header),
-                    Is.EqualTo(new[] { "Открыть…", "Сохранить", "Сохранить как…" }));
+                    Is.EqualTo(FileMenuHeaders));
                 var undo = groups[1].Items.Cast<MenuItem>().Single();
                 Assert.That(undo.Header, Is.EqualTo("Отменить правку"));
                 Assert.That(undo.IsEnabled, Is.False);
@@ -55,10 +58,16 @@ public class EditorMenuTests
                 setHeight.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.That(undo.IsEnabled, Is.True);
                 var modifier = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
-                void PressUndo(InputElement target) => target.RaiseEvent(new KeyEventArgs
+                void PressUndo(InputElement target)
                 {
-                    RoutedEvent = InputElement.KeyDownEvent, Key = Key.Z, KeyModifiers = modifier
-                });
+                    target.RaiseEvent(new KeyEventArgs
+                    {
+                        RoutedEvent = InputElement.KeyDownEvent,
+                        Key = Key.Z,
+                        KeyModifiers = modifier
+                    });
+                }
+
                 PressUndo(input);
                 Assert.That(window.Room.Height, Is.EqualTo(3));
                 PressUndo(window);
