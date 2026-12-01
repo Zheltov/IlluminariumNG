@@ -13,8 +13,9 @@ namespace IlluminariumNG.Tests;
 
 public class ProjectMaterialEditorTests
 {
-    [Test]
-    public async Task AssignsSharedMaterialsUndoesAndReopensProject()
+    [TestCase(false)]
+    [TestCase(true)]
+    public async Task AssignsSharedMaterialsUndoesAndReopensProject(bool selectIn3D)
     {
         await using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessEditorApp));
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
@@ -73,19 +74,35 @@ public class ProjectMaterialEditorTests
                 Assert.That(surfaces.Items.Count, Is.EqualTo(8));
                 Assert.That(assignment.IsEnabled, Is.False);
 
-                void Assign(string surface, string material)
+                if (selectIn3D)
                 {
-                    Select(surfaces, surface);
+                    MaterialSurfaceSelectionTests.Viewport(window).SelectedIndex = 1;
+                    window.UpdateLayout();
+                }
+
+                var view = MaterialSurfaceSelectionTests.ActiveView(window);
+                void Assign(string surface, string material, ScenePoint point)
+                {
+                    if (selectIn3D)
+                        MaterialSurfaceSelectionTests.ClickAt(window, view, view.Project(point.X, point.Y, point.Z));
+                    else
+                        Select(surfaces, surface);
+
+                    Assert.That(surfaces.SelectedItem?.ToString(), Is.EqualTo(surface));
                     Select(assignment, material);
                     Assert.That(Find<Button>(window, "AssignMaterial").IsEnabled, Is.True);
                     Click(window, "AssignMaterial");
                 }
 
-                Assign("Стена 1 · Без материала", "Васильковая краска");
-                Assign("Стена 2 · Без материала", "Васильковая краска");
-                Assign("Потолок · Без материала", "Белая матовая");
+                Assign("Стена 1 · Без материала", "Васильковая краска", new(4, 0, 2.4));
+                Assign("Стена 2 · Без материала", "Васильковая краска", new(8, 3, 2.4));
+                if (selectIn3D)
+                    Find<CheckBox>(window, "ShowMaterialCeiling").IsChecked = true;
+                var ceiling = new ScenePoint(2, 2, scene.Room.Height);
+                Assign("Потолок · Без материала", "Белая матовая", ceiling);
                 Assert.That(surfaces.SelectedItem?.ToString(), Is.EqualTo("Потолок · Белая матовая"));
-                Assign("Потолок · Белая матовая", "Без материала");
+                Assign("Потолок · Белая матовая", "Без материала", ceiling);
+                Assert.That(surfaces.SelectedItem?.ToString(), Is.EqualTo("Потолок · Без материала"));
                 var menu = window.GetVisualDescendants().OfType<Menu>().Single();
                 var undo = menu.ItemsSource!.OfType<MenuItem>().Single(item => Equals(item.Header, "Правка"))
                     .ItemsSource!.OfType<MenuItem>().Single();
@@ -98,6 +115,11 @@ public class ProjectMaterialEditorTests
                 Assert.That(await window.SaveProjectToPath(path), Is.True);
                 await using var stream = File.OpenRead(path);
                 var restored = await projectFile.ReadAsync(stream);
+                var walls = restored.Materials.Definitions.Single(material => material.Name == "Васильковая краска").Id;
+                var ceilingMaterial = restored.Materials.Definitions.Single(material => material.Name == "Белая матовая").Id;
+                Assert.That(restored.Materials.AssignedTo(restored.Room.WallIds[0]), Is.EqualTo(walls));
+                Assert.That(restored.Materials.AssignedTo(restored.Room.WallIds[1]), Is.EqualTo(walls));
+                Assert.That(restored.Materials.AssignedTo(PhysicalSurfaces.Ceiling), Is.EqualTo(ceilingMaterial));
                 reopened.ShowProject(restored);
                 reopened.Show();
                 OpenMaterials(reopened);

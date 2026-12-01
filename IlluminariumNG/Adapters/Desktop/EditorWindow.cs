@@ -94,7 +94,7 @@ internal sealed partial class EditorWindow : Window
                 new TabItem
                 {
                     Header = "3D",
-                    Content = ViewPanel("Перетащите фон для вращения камеры. В режиме «Светильники» доступны ручки высоты и ориентации.", _orbit)
+                    Content = ViewPanel("Перетащите сцену для вращения камеры. В режиме «Светильники» доступны ручки высоты и ориентации.", _orbit)
                 }
             },
             SelectedIndex = 0
@@ -106,6 +106,7 @@ internal sealed partial class EditorWindow : Window
 
             var previous = _viewport.SelectedIndex == 0 ? _orbit : _plan;
             previous.StopInteraction();
+            _showCeiling.IsVisible = _viewport.SelectedIndex == 1;
         };
 
         var draw = new Button { Content = "Новый контур" };
@@ -199,8 +200,11 @@ internal sealed partial class EditorWindow : Window
             CancelPlanTool();
             SelectInterior(null);
             Select(-1);
-            if (_workMode.SelectedItem == _materialTab)
+            if (EditsMaterials)
                 RefreshMaterials();
+            else
+                SelectMaterialSurface(null);
+            _orbit.InvalidateVisual();
         };
 
         var toolsLayout = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8 };
@@ -443,7 +447,7 @@ internal sealed partial class EditorWindow : Window
         UpdateProjectTitle();
         CancelCalculation();
         _resultStatus = "Сцена изменена · запустите расчёт";
-        if (_workMode.SelectedItem == _materialTab)
+        if (EditsMaterials)
             RefreshMaterials();
         Refresh();
     }

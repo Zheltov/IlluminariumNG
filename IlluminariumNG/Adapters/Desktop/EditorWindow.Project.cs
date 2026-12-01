@@ -126,8 +126,10 @@ internal sealed partial class EditorWindow
 
     internal void ShowProject(LightingProject project)
     {
+        _orbit.StopInteraction();
+        _showCeiling.IsChecked = false;
         _scene.Replace(project.Room, project.Lights, project.Elements, project.Surfaces, project.Materials);
-        _materials.SelectSurface(null);
+        SelectMaterialSurface(null);
         _height.Text = Room.Height.ToString(CultureInfo.CurrentCulture);
         _plan.CancelOutline();
         _plan.CancelInterior();

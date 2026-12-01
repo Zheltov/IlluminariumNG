@@ -140,21 +140,8 @@ internal sealed partial class SceneView
         return opening.Cut.Along(editor.Room.Wall(opening.Wall));
     }
 
-    private void DrawInterior(DrawingContext context)
+    private void DrawPlanInterior(DrawingContext context)
     {
-        if (orbitView)
-        {
-            foreach (var (element, index) in editor.InteriorElements
-                .Select((element, index) => (element, index))
-                .Where(item => item.element is not WallOpening)
-                .OrderBy(item => InteriorDepth(item.element)))
-            {
-                DrawInteriorVolume(context, element, index);
-            }
-
-            return;
-        }
-
         for (var index = 0; index < editor.InteriorElements.Count; index++)
         {
             var element = editor.InteriorElements[index];
@@ -189,18 +176,29 @@ internal sealed partial class SceneView
         return (Depth(start.X, start.Y) + Depth(end.X, end.Y)) / 2;
     }
 
-    private void DrawInteriorVolume(DrawingContext context, InteriorElement element, int index)
+    private void VisitOrbitInterior(DrawingContext? context, VisitFace visit)
+    {
+        foreach (var (element, index) in editor.InteriorElements
+            .Select((element, index) => (element, index))
+            .Where(item => item.element is MaterialElement)
+            .OrderBy(item => InteriorDepth(item.element)))
+        {
+            VisitInteriorVolume(context, visit, (MaterialElement)element, index);
+        }
+    }
+
+    private void VisitInteriorVolume(DrawingContext? context, VisitFace visit, MaterialElement element, int index)
     {
         var pen = editor.SelectedInterior == new InteriorSelection(index) ? new Pen(Accent, 2) : _edge;
         if (element is Partition partition)
         {
             if (partition.Openings.IsEmpty)
             {
-                DrawVerticalFace(context, partition.Start, partition.End, 0, partition.Height, ObjectFill, pen);
+                visit(partition.SurfaceId, VerticalFace(partition.Start, partition.End, 0, partition.Height), ObjectFill, pen);
             }
             else
             {
-                DrawCutSurface(context, partition.Span, partition.Height, ObjectFill,
+                VisitCutSurface(context, visit, partition.SurfaceId, partition.Span, partition.Height, ObjectFill,
                     partition.Openings.Select((cut, opening) =>
                         (cut, editor.SelectedInterior == new InteriorSelection(index, opening) ? new Pen(Accent, 2) : pen)));
             }
@@ -215,43 +213,46 @@ internal sealed partial class SceneView
             var start = corners[i];
             var end = corners[(i + 1) % corners.Length];
             if (Across(start, end) < 0)
-                DrawVerticalFace(context, start, end, 0, box.Height, ObjectFill, pen);
+                visit(box.SurfaceId, VerticalFace(start, end, 0, box.Height), ObjectFill, pen);
         }
 
-        Polygon(context, ObjectTop, pen, [.. corners.Select(p => At(p, box.Height))]);
+        visit(box.SurfaceId, Shape([.. corners.Select(p => At(p, box.Height))]), ObjectTop, pen);
     }
 
     private double Across(RoomPoint start, RoomPoint end) =>
         Math.Cos(_angle) * (end.X - start.X) - Math.Sin(_angle) * (end.Y - start.Y);
 
-    private void DrawVerticalFace(DrawingContext context, RoomPoint start, RoomPoint end,
-        double bottom, double top, IBrush? brush, Pen? pen) =>
-        Polygon(context, brush, pen, At(start, bottom), At(end, bottom), At(end, top), At(start, top));
+    private StreamGeometry VerticalFace(RoomPoint start, RoomPoint end, double bottom, double top) =>
+        Shape([At(start, bottom), At(end, bottom), At(end, top), At(start, top)]);
 
-    private void DrawRoomWall(DrawingContext context, int wallIndex)
+    private void VisitRoomWall(DrawingContext? context, VisitFace visit, int wallIndex)
     {
         var room = editor.Room;
         var wall = room.Wall(wallIndex);
         if (Across(wall.Start, wall.End) * room.Winding <= 0)
             return;
 
+        var surface = room.WallIds[wallIndex];
         var openings = editor.InteriorElements.Select((element, index) => (element, index))
             .Where(item => item.element is WallOpening opening && opening.Wall == wallIndex)
             .Select(item => (((WallOpening)item.element).Cut,
                 editor.SelectedInterior == new InteriorSelection(item.index) ? new Pen(Accent, 2) : _edge))
             .ToArray();
         if (openings.Length == 0)
-            DrawVerticalFace(context, wall.Start, wall.End, 0, room.Height, Wall, _edge);
+            visit(surface, VerticalFace(wall.Start, wall.End, 0, room.Height), Wall, _edge);
         else
-            DrawCutSurface(context, wall, room.Height, Wall, openings);
+            VisitCutSurface(context, visit, surface, wall, room.Height, Wall, openings);
     }
 
-    private void DrawCutSurface(DrawingContext context, WallSpan span, double height, IBrush fill,
-        IEnumerable<(OpeningCut Cut, Pen Pen)> openings)
+    private void VisitCutSurface(DrawingContext? context, VisitFace visit, Guid surface, WallSpan span, double height,
+        IBrush fill, IEnumerable<(OpeningCut Cut, Pen Pen)> openings)
     {
         var cuts = openings.ToArray();
         foreach (var panel in InteriorGeometry.SurfacePanels(span.Length, height, cuts.Select(item => item.Cut)))
-            DrawVerticalFace(context, span.At(panel.Left), span.At(panel.Right), panel.Bottom, panel.Top, fill, null);
+            visit(surface, VerticalFace(span.At(panel.Left), span.At(panel.Right), panel.Bottom, panel.Top), fill, null);
+
+        if (context is null)
+            return;
 
         foreach (var (opening, pen) in cuts)
         {

@@ -61,16 +61,24 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         if (Bounds.Width < 1 || Bounds.Height < 1)
             return;
 
-        var room = editor.Room;
-        var corners = room.Vertices;
         if (orbitView)
         {
-            for (var i = 0; i < corners.Count; i++)
-                DrawRoomWall(context, i);
+            DrawOrbit(context);
+            return;
         }
 
-        var floor = Shape([.. corners.Select(p => Project(p.X, p.Y))]);
+        var floor = RoomFace(0);
         context.DrawGeometry(Floor, _edge, floor);
+        DrawFloorDetails(context, floor);
+        DrawPlanInterior(context);
+        DrawOutlineEditor(context);
+        DrawLights(context);
+        DrawSnapPreview(context);
+    }
+
+    private void DrawFloorDetails(DrawingContext context, StreamGeometry floor)
+    {
+        var room = editor.Room;
         using (context.PushGeometryClip(floor))
         {
             var step = !orbitView && editor.SnapGrid && Scale * PlanSnap.GridStep >= 8 ? PlanSnap.GridStep : 1;
@@ -98,14 +106,14 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
             else
             {
                 var height = orbitView ? grid.Origin.Z : 0;
-                using var mapClip = context.PushGeometryClip(Shape([.. corners.Select(p => Project(p.X, p.Y, height))]));
+                using var mapClip = context.PushGeometryClip(RoomFace(height));
                 DrawIlluminance(context, grid, result);
             }
         }
+    }
 
-        DrawInterior(context);
-        DrawOutlineEditor(context);
-
+    private void DrawLights(DrawingContext context)
+    {
         foreach (var index in LightDrawOrder())
         {
             var light = editor.Lights[index];
@@ -124,9 +132,6 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
             if (orbitView && active)
                 DrawPlacementHandles(context, center);
         }
-
-        if (!orbitView)
-            DrawSnapPreview(context);
     }
 
     private IEnumerable<int> LightDrawOrder() =>
@@ -165,7 +170,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
     private double Depth(double x, double y) =>
         Math.Sin(_angle) * (x - MidX) + Math.Cos(_angle) * (y - MidY);
 
-    private Point Project(double x, double y, double z = 0)
+    internal Point Project(double x, double y, double z = 0)
     {
         if (!orbitView)
             return Center + new Vector(x - MidX, y - MidY) * Scale;
@@ -285,6 +290,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
             _dragOffset = editor.Lights[hit].Position - Unproject(point, editor.Lights[hit].Placement.HeightIn(editor.Room));
         }
 
+        _pendingMaterialClick = orbitView && editor.EditsMaterials;
         _last = point;
         _pointer = e.Pointer;
         e.Pointer.Capture(this);
@@ -315,8 +321,9 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
             return;
         }
 
-        if (MoveOutlineVertex(point))
+        if (MoveOutlineVertex(point) || _pendingMaterialClick && IsMaterialClick(point))
             return;
+        _pendingMaterialClick = false;
         if (_dragLight)
         {
             if (editor.Selected < 0)
@@ -335,8 +342,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         }
         else
         {
-            _angle += (point.X - _last.X) * 0.013;
-            InvalidateVisual();
+            RotateCamera(point);
         }
 
         _last = point;
@@ -348,6 +354,15 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         if (e.Pointer == _pointer &&
             e.InitialPressMouseButton == MouseButton.Left)
         {
+            if (_pendingMaterialClick)
+            {
+                var point = e.GetPosition(this);
+                if (IsMaterialClick(point))
+                    editor.SelectMaterialSurface(MaterialSurfaceAt(point));
+                else
+                    RotateCamera(point);
+            }
+
             if (_placementDrag is not null)
             {
                 UpdatePlacementDrag(e.GetPosition(this));
@@ -365,6 +380,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         if (e.Pointer == _pointer)
         {
             _pointer = null;
+            _pendingMaterialClick = false;
             FinishPlacementDrag(apply: false);
             if (_dragLight)
             {
@@ -375,6 +391,12 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
             ClearSnapPreview();
             CancelVertexDrag();
         }
+    }
+
+    private void RotateCamera(Point point)
+    {
+        _angle += (point.X - _last.X) * 0.013;
+        InvalidateVisual();
     }
 
     public void StopInteraction() => _pointer?.Capture(null);

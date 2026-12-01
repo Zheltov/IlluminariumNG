@@ -72,8 +72,13 @@ public class MaterialCatalogEditorTests
                 Assert.That(HasButton(target, "SaveToMaterialCatalog"), Is.False);
                 Assert.That(Find<Button>(target, "OpenMaterialCatalog").IsEnabled, Is.False);
 
+                MaterialSurfaceSelectionTests.Viewport(target).SelectedIndex = 1;
+                target.UpdateLayout();
+                Find<CheckBox>(target, "ShowMaterialCeiling").IsChecked = true;
+                var orbit = MaterialSurfaceSelectionTests.ActiveView(target);
+                MaterialSurfaceSelectionTests.ClickAt(target, orbit, orbit.Project(2, 2, target.Room.Height));
                 var surfaces = Find<ComboBox>(target, "MaterialSurfaces");
-                surfaces.SelectedItem = surfaces.Items.Single(item => item!.ToString() == "Потолок · Без материала");
+                Assert.That(surfaces.SelectedItem?.ToString(), Is.EqualTo("Потолок · Без материала"));
                 var assignments = Find<ComboBox>(target, "MaterialAssignment");
                 async Task<MaterialCatalogWindow> Picker()
                 {

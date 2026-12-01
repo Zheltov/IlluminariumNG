@@ -9,23 +9,34 @@ internal sealed partial class EditorWindow
 {
     private readonly MaterialsViewModel _materials;
     private readonly MaterialCatalogViewModel? _materialCatalog;
+    private readonly CheckBox _showCeiling = new()
+    {
+        Name = "ShowMaterialCeiling",
+        Content = "Показать потолок",
+        IsChecked = false,
+        IsVisible = false
+    };
     private readonly ComboBox _materialSurfaces = new() { Name = "MaterialSurfaces", PlaceholderText = "Выберите поверхность" };
     private readonly ComboBox _materialAssignment = new() { Name = "MaterialAssignment", IsEnabled = false };
     private readonly Button _pickMaterial = new() { Name = "OpenMaterialCatalog", Content = "Выбрать из каталога…", IsEnabled = false };
     private readonly Button _assignMaterial = new() { Name = "AssignMaterial", Content = "Назначить", IsEnabled = false };
     private bool _refreshingMaterials;
 
+    internal bool EditsMaterials => _workMode.SelectedItem == _materialTab;
+    internal bool ShowsMaterialCeiling => EditsMaterials && _viewport.SelectedIndex == 1 && _showCeiling.IsChecked == true;
+    internal Guid? SelectedMaterialSurface => EditsMaterials ? _materials.SelectedSurface : null;
+
     private TabItem BuildMaterialsTab()
     {
         _pickMaterial.IsVisible = _materialCatalog is not null;
         _pickMaterial.Click += async (_, _) => await RunFileAction(PickCatalogMaterial);
+        _showCeiling.IsCheckedChanged += (_, _) => _orbit.InvalidateVisual();
 
         _materialSurfaces.SelectionChanged += (_, _) =>
         {
             if (_refreshingMaterials)
                 return;
-            _materials.SelectSurface((_materialSurfaces.SelectedItem as SurfaceChoice)?.Id);
-            SynchronizeMaterialAssignment();
+            SelectMaterialSurface((_materialSurfaces.SelectedItem as SurfaceChoice)?.Id);
         };
         _materialAssignment.SelectionChanged += (_, _) =>
             _assignMaterial.IsEnabled = _materials.SelectedSurface is not null &&
@@ -43,8 +54,20 @@ internal sealed partial class EditorWindow
 
         _materialSurfaces.HorizontalAlignment = _materialAssignment.HorizontalAlignment = HorizontalAlignment.Stretch;
 
-        return ToolTab("Материалы", Label("Поверхность", 14, Brushes.White, FontWeight.SemiBold),
+        return ToolTab("Материалы", _showCeiling, Label("Поверхность", 14, Brushes.White, FontWeight.SemiBold),
             _materialSurfaces, _materialAssignment, _pickMaterial, _assignMaterial);
+    }
+
+    internal void SelectMaterialSurface(Guid? surface)
+    {
+        var choice = _materialSurfaces.Items.OfType<SurfaceChoice>().FirstOrDefault(item => item.Id == surface);
+        if (_materials.SelectedSurface == choice?.Id)
+            return;
+
+        _materials.SelectSurface(choice?.Id);
+        _materialSurfaces.SelectedItem = choice;
+        SynchronizeMaterialAssignment();
+        _orbit.InvalidateVisual();
     }
 
     private void RefreshMaterials()
