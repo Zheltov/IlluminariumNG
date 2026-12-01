@@ -3,14 +3,15 @@ using IlluminariumNG.Domain;
 
 namespace IlluminariumNG.Application;
 
-internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights, IRayVisibilityFactory? visibilityFactory = null)
+internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> lights, IRayVisibilityFactory? visibilityFactory = null)
 {
     private readonly List<Luminaire> _lights = lights.ToList();
     private readonly Stack<SceneState> _undo = new();
     private SceneState? _gestureStart;
     private long _nextStateId;
 
-    private sealed record SceneState(Room Room, Luminaire[] Lights, IReadOnlyList<InteriorElement> Elements, IReadOnlyList<CalculationSurface> Surfaces, int SelectedSurface, long Id);
+    private sealed record SceneState(Room Room, Luminaire[] Lights, IReadOnlyList<InteriorElement> Elements,
+        IReadOnlyList<CalculationSurface> Surfaces, ProjectMaterials Materials, int SelectedSurface, long Id);
 
     public Room Room { get; private set; } = room;
     public IReadOnlyList<Luminaire> Lights => _lights;
@@ -25,7 +26,10 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights, IRay
     public bool IsDirty => StateId != SavedStateId;
     public bool CanUndo => _undo.Count > 0;
 
-    public LightingProject SnapshotProject() => new(Room, _lights.ToArray()) { Elements = Elements, Surfaces = Surfaces };
+    public LightingProject SnapshotProject() => new(Room, _lights.ToArray())
+    {
+        Elements = Elements, Surfaces = Surfaces, Materials = Materials
+    };
 
     public async Task<bool> SaveAsync(IProjectFile file, string path)
     {
@@ -65,7 +69,8 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights, IRay
         if (start.Id == StateId)
             return;
         if (ReferenceEquals(Room, start.Room) && ReferenceEquals(Elements, start.Elements) &&
-            ReferenceEquals(Surfaces, start.Surfaces) && _lights.SequenceEqual(start.Lights))
+            ReferenceEquals(Surfaces, start.Surfaces) && ReferenceEquals(Materials, start.Materials) &&
+            _lights.SequenceEqual(start.Lights))
         {
             StateId = start.Id;
             return;
@@ -81,6 +86,7 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights, IRay
 
         Room = previous.Room;
         Elements = previous.Elements;
+        Materials = previous.Materials;
         if (!ReferenceEquals(Surfaces, previous.Surfaces))
         {
             Surfaces = previous.Surfaces;
@@ -93,7 +99,7 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights, IRay
         return true;
     }
 
-    private SceneState Capture() => new(Room, _lights.ToArray(), Elements, Surfaces, SelectedSurface, StateId);
+    private SceneState Capture() => new(Room, _lights.ToArray(), Elements, Surfaces, Materials, SelectedSurface, StateId);
 
     private void RecordEdit()
     {
@@ -102,12 +108,13 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights, IRay
         StateId = ++_nextStateId;
     }
 
-    public bool TryApplyOutline(IEnumerable<RoomPoint> vertices, double height, out string? error)
+    public bool TryApplyOutline(IEnumerable<RoomPoint> vertices, double height, out string? error,
+        OutlineVertexChange? change = null)
     {
         Room candidate;
         try
         {
-            candidate = new Room(vertices, height) { Reflectance = Room.Reflectance };
+            candidate = new Room(vertices, height);
         }
         catch (ArgumentException exception)
         {
@@ -160,8 +167,10 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights, IRay
             if (error is not null)
                 return false;
 
+            var (updatedRoom, updatedMaterials) = TransferWallMaterials(candidate, change);
             RecordEdit();
-            Room = candidate;
+            Room = updatedRoom;
+            Materials = updatedMaterials;
             Elements = Array.AsReadOnly(elements);
             InvalidateResult();
         }
@@ -170,23 +179,21 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights, IRay
         return true;
     }
 
-    public bool SetRoomReflectance(RoomReflectance reflectance)
-    {
-        if (Room.Reflectance == reflectance)
-            return false;
-
-        var updated = new Room(Room.Vertices, Room.Height) { Reflectance = reflectance };
-        RecordEdit();
-        Room = updated;
-        InvalidateResult();
-        return true;
-    }
-
     public bool TrySetElement(int? index, InteriorElement element, out string? error)
     {
         var elements = Elements.ToList();
+        if (element is MaterialElement added && !(index is { } current && Elements[current] is MaterialElement) &&
+            (added.SurfaceId == Guid.Empty || PhysicalSurfaces.Ids(Room, Elements).Contains(added.SurfaceId)))
+        {
+            error = "Идентификатор поверхности уже используется или некорректен.";
+            return false;
+        }
         if (index is { } existing)
+        {
+            if (element is MaterialElement replacement && Elements[existing] is MaterialElement original)
+                element = replacement with { SurfaceId = original.SurfaceId };
             elements[existing] = element;
+        }
         else
             elements.Add(element);
 
@@ -197,6 +204,8 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights, IRay
         if (index is null || element != Elements[index.Value])
         {
             RecordEdit();
+            if (index is { } removed && Elements[removed] is MaterialElement previous && element is not MaterialElement)
+                RemoveMaterialAssignment(previous.SurfaceId);
             Elements = elements.AsReadOnly();
             InvalidateResult();
         }
@@ -234,6 +243,8 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights, IRay
         var elements = Elements.ToList();
         elements.RemoveAt(index);
         RecordEdit();
+        if (Elements[index] is MaterialElement removed)
+            RemoveMaterialAssignment(removed.SurfaceId);
         Elements = elements.AsReadOnly();
         InvalidateResult();
     }
@@ -344,7 +355,7 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights, IRay
     }
 
     public void Replace(Room replacement, IEnumerable<Luminaire> lights, IEnumerable<InteriorElement>? elements = null,
-        IEnumerable<CalculationSurface>? surfaces = null)
+        IEnumerable<CalculationSurface>? surfaces = null, ProjectMaterials? materials = null)
     {
         var snapshot = lights.ToArray();
         var elementSnapshot = elements?.ToArray() ?? [];
@@ -356,6 +367,7 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights, IRay
         Room = replacement;
         Elements = Array.AsReadOnly(elementSnapshot);
         Surfaces = Array.AsReadOnly(surfaceSnapshot);
+        Materials = materials ?? ProjectMaterials.Empty;
         SelectedSurface = -1;
         _lights.Clear();
         _lights.AddRange(snapshot);

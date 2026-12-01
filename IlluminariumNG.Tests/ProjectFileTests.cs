@@ -26,6 +26,7 @@ public class ProjectFileTests
         AssertLamp(project.Lights.Single());
         Assert.That(project.Lights.Single().Placement, Is.EqualTo(default(LuminairePlacement)));
         Assert.That(project.Elements, Is.Empty);
+        Assert.That(project.Materials, Is.SameAs(ProjectMaterials.Empty));
     }
 
     [Test]
@@ -142,6 +143,7 @@ public class ProjectFileTests
         using var file = Json(ProjectWithLight(version, ""));
         var project = await new JsonProjectFile().ReadAsync(file);
         Assert.That(project.Lights.Single().Placement, Is.EqualTo(default(LuminairePlacement)));
+        Assert.That(project.Materials, Is.SameAs(ProjectMaterials.Empty));
     }
 
     [TestCase("")]

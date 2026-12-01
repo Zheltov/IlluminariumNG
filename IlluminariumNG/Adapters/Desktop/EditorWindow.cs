@@ -1,6 +1,7 @@
 using System.Numerics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -44,12 +45,18 @@ internal sealed partial class EditorWindow : Window
     private readonly IProjectFile _projectFile;
 
     private readonly TabControl _viewport;
-    private readonly TabControl _workMode = new() { Name = "WorkMode" };
+    private readonly TabControl _workMode = new()
+    {
+        Name = "WorkMode",
+        ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel())
+    };
+    private readonly TabItem _materialTab;
 
     internal bool EditsGeometry => _workMode.SelectedIndex == 0;
     internal bool EditsLuminaires => _workMode.SelectedIndex == 1;
 
-    public EditorWindow(IProjectFile projectFile, LuminaireCatalogViewModel catalog, IRayVisibilityFactory? visibilityFactory = null)
+    public EditorWindow(IProjectFile projectFile, LuminaireCatalogViewModel catalog, IRayVisibilityFactory? visibilityFactory = null,
+        MaterialCatalogViewModel? materialCatalog = null)
     {
         _scene = new EditorScene(new Room(8, 6),
         [
@@ -57,6 +64,8 @@ internal sealed partial class EditorWindow : Window
             new(new Vector2(6, 2), Photometry.Sample),
             new(new Vector2(4, 4), Photometry.Sample)
         ], visibilityFactory);
+        _materials = new MaterialsViewModel(_scene);
+        _materialCatalog = materialCatalog;
         _projectFile = projectFile;
         _catalog = catalog;
         UpdateProjectTitle();
@@ -128,9 +137,6 @@ internal sealed partial class EditorWindow : Window
             ItemSpacing = 6, LineSpacing = 6,
             Children = { Label("Высота, м", 12, Muted), _height, setHeight }
         };
-        var reflectance = new Button { Name = "EditRoomReflectance", Content = "Коэффициенты отражения…" };
-        reflectance.Click += async (_, _) => await EditRoomReflectance();
-
         var add = new Button { Content = "Добавить…" };
         add.Click += async (_, _) => await RunFileAction(OpenCatalog);
         _remove.Click += (_, _) =>
@@ -144,7 +150,10 @@ internal sealed partial class EditorWindow : Window
         _calculate.Click += async (_, _) => await Calculate();
 
         var editMenu = new MenuItem { Header = "Правка", ItemsSource = new[] { _undo } };
-        var menu = new Menu { ItemsSource = new[] { FileMenu(), editMenu, CatalogMenuItem() } };
+        var menuItems = new List<MenuItem> { FileMenu(), editMenu, CatalogMenuItem() };
+        if (_materialCatalog is not null)
+            menuItems.Add(MaterialCatalogMenuItem());
+        var menu = new Menu { ItemsSource = menuItems };
         _undo.Click += (_, _) => UndoEdit();
 
         var commonTools = new StackPanel
@@ -157,13 +166,15 @@ internal sealed partial class EditorWindow : Window
 
         _workMode.Items.Add(ToolTab("Геометрия",
             Label("Контур помещения", 14, Brushes.White, FontWeight.SemiBold),
-            outlineToolbar, roomHeight, reflectance,
+            outlineToolbar, roomHeight,
             Label("Элементы помещения", 14, Brushes.White, FontWeight.SemiBold),
             InteriorToolbar()));
         _workMode.Items.Add(ToolTab("Светильники",
             Label("Расстановка", 14, Brushes.White, FontWeight.SemiBold),
             new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { add, _remove } }));
         _workMode.Items.Add(BuildCalculationTab());
+        _materialTab = BuildMaterialsTab();
+        _workMode.Items.Add(_materialTab);
         _placementPane = BuildPlacementPane();
         _workMode.SelectedIndex = 0;
         _workMode.SelectionChanged += (_, args) =>
@@ -177,6 +188,8 @@ internal sealed partial class EditorWindow : Window
             CancelPlanTool();
             SelectInterior(null);
             Select(-1);
+            if (_workMode.SelectedItem == _materialTab)
+                RefreshMaterials();
         };
 
         var toolsLayout = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8 };
@@ -322,7 +335,7 @@ internal sealed partial class EditorWindow : Window
             SceneChanged();
     }
 
-    public bool ApplyOutline(IEnumerable<RoomPoint> vertices)
+    public bool ApplyOutline(IEnumerable<RoomPoint> vertices, OutlineVertexChange? change = null)
     {
         if (!double.TryParse(_height.Text, out var height))
         {
@@ -331,7 +344,7 @@ internal sealed partial class EditorWindow : Window
         }
 
         var revision = _scene.Revision;
-        if (!_scene.TryApplyOutline(vertices, height, out var error))
+        if (!_scene.TryApplyOutline(vertices, height, out var error, change))
         {
             _status.Text = error;
             return false;
@@ -413,6 +426,8 @@ internal sealed partial class EditorWindow : Window
         UpdateProjectTitle();
         CancelCalculation();
         _resultStatus = "Сцена изменена · запустите расчёт";
+        if (_workMode.SelectedItem == _materialTab)
+            RefreshMaterials();
         Refresh();
     }
 

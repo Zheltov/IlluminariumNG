@@ -81,6 +81,7 @@ public class CalculationSurfaceProjectTests
         using var file = ProjectFileTests.Json(json.ToJsonString());
         var restored = await new JsonProjectFile().ReadAsync(file);
         Assert.That(restored.Surfaces, Is.Empty);
+        Assert.That(restored.Materials, Is.SameAs(ProjectMaterials.Empty));
         Assert.That(restored.Lights[0].Placement, Is.EqualTo(source.Lights[0].Placement));
         Assert.That(Illuminance.Calculate(restored.Room, restored.Lights, default),
             Is.EqualTo(Illuminance.Calculate(source.Room, source.Lights, default)));

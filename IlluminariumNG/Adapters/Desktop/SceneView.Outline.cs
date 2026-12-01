@@ -61,7 +61,7 @@ internal sealed partial class SceneView
         {
             var candidate = vertices.ToList();
             candidate.RemoveAt(index);
-            UpdateOutline(candidate);
+            UpdateOutline(candidate, new(OutlineVertexEdit.Remove, index));
         }
         else if (!_drawing && index >= 0 && properties.IsLeftButtonPressed)
         {
@@ -103,7 +103,7 @@ internal sealed partial class SceneView
                 var axisPoint = OutlinePoint(insertion);
                 var offset = double.Hypot(axisPoint.X - host.Start.X, axisPoint.Y - host.Start.Y);
                 candidate.Insert(edge + 1, host.At(SnapOffset(host, offset, host.Length)));
-                UpdateOutline(candidate);
+                UpdateOutline(candidate, new(OutlineVertexEdit.Insert, edge));
             }
         }
 
@@ -127,14 +127,15 @@ internal sealed partial class SceneView
     {
         if (_vertex >= 0 && _outline is { } candidate)
         {
+            var changed = _vertex;
             _vertex = -1;
-            UpdateOutline(candidate);
+            UpdateOutline(candidate, new(OutlineVertexEdit.Move, changed));
         }
     }
 
-    private void UpdateOutline(List<RoomPoint> candidate)
+    private void UpdateOutline(List<RoomPoint> candidate, OutlineVertexChange change)
     {
-        editor.ApplyOutline(candidate);
+        editor.ApplyOutline(candidate, change);
         _outline = editor.Room.Vertices.ToList();
         editor.RefreshUndo();
         InvalidateVisual();

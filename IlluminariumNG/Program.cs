@@ -28,10 +28,11 @@ public sealed class App : Avalonia.Application
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            var directory = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            var catalog = new SqliteLuminaireCatalog(Path.Combine(directory, "IlluminariumNG", "catalog.db"));
+            var directory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "IlluminariumNG");
+            var catalog = new SqliteLuminaireCatalog(Path.Combine(directory, "catalog.db"));
+            var materialCatalog = new SqliteMaterialCatalog(Path.Combine(directory, "materials.db"));
             desktop.MainWindow = new EditorWindow(new JsonProjectFile(), new LuminaireCatalogViewModel(catalog),
-                new EmbreeVisibilityFactory());
+                new EmbreeVisibilityFactory(), new MaterialCatalogViewModel(materialCatalog));
         }
 
         base.OnFrameworkInitializationCompleted();

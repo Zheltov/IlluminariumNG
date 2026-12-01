@@ -79,6 +79,11 @@ internal sealed partial class EditorWindow
             }
         }
 
+        return await SaveProjectToPath(path);
+    }
+
+    internal async Task<bool> SaveProjectToPath(string path)
+    {
         var saved = await _scene.SaveAsync(_projectFile, path);
         _projectPath = path;
         UpdateProjectTitle();
@@ -111,7 +116,13 @@ internal sealed partial class EditorWindow
             project = _scene.SnapshotProject();
 
         _projectPath = path;
-        _scene.Replace(project.Room, project.Lights, project.Elements, project.Surfaces);
+        ShowProject(project);
+    }
+
+    internal void ShowProject(LightingProject project)
+    {
+        _scene.Replace(project.Room, project.Lights, project.Elements, project.Surfaces, project.Materials);
+        _materials.SelectSurface(null);
         _height.Text = Room.Height.ToString();
         _plan.CancelOutline();
         _plan.CancelInterior();

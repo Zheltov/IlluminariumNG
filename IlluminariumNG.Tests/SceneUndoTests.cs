@@ -87,21 +87,31 @@ public class SceneUndoTests
     {
         var scene = new EditorScene(new Room(8, 6), []);
         Assert.That(scene.TryAddLight(Photometry.Sample), Is.True);
+        Assert.That(scene.TrySetMaterial(null, "Краска", new(0.2, 0.3, 0.4), out _), Is.True);
+        var material = scene.Materials.Definitions.Single();
+        Assert.That(scene.TryAssignMaterial(PhysicalSurfaces.Floor, material.Id, out _), Is.True);
         var file = new PendingProjectFile();
         var save = scene.SaveAsync(file, "project.lighting.json");
+        Assert.That(scene.TrySetMaterial(material.Id, "Краска", new(0.8, 0.9, 1), out _), Is.True);
         Assert.That(scene.TryMoveLight(0, new(3, 3)), Is.True);
         var inFlight = scene.Revision;
         scene.TryPublishResult(inFlight, new double[,] { { 1 } });
         file.Complete();
         Assert.That(await save, Is.False);
         Assert.That(file.Snapshot!.Lights.Single().Position, Is.EqualTo(new Vector2(4, 3)));
+        Assert.That(file.Snapshot.Materials.Definitions.Single(), Is.EqualTo(material));
+        Assert.That(file.Snapshot.Materials.AssignedTo(PhysicalSurfaces.Floor), Is.EqualTo(material.Id));
 
+        Assert.That(scene.IsDirty, Is.True);
+        Assert.That(scene.TryUndo(), Is.True);
         Assert.That(scene.IsDirty, Is.True);
         Assert.That(scene.TryUndo(), Is.True);
         Assert.That(scene.IsDirty, Is.False);
         Assert.That(scene.Result, Is.Null);
         Assert.That(scene.Revision, Is.GreaterThan(inFlight));
         Assert.That(scene.TryPublishResult(inFlight, new double[,] { { 1 } }), Is.False);
+        Assert.That(scene.TryUndo(), Is.True);
+        Assert.That(scene.TryUndo(), Is.True);
         Assert.That(scene.TryUndo(), Is.True);
         Assert.That(scene.Lights, Is.Empty);
         Assert.That(scene.IsDirty, Is.True);

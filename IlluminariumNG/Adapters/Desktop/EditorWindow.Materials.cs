@@ -1,0 +1,131 @@
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using IlluminariumNG.Application;
+
+namespace IlluminariumNG.Adapters.Desktop;
+
+internal sealed partial class EditorWindow
+{
+    private readonly MaterialsViewModel _materials;
+    private readonly MaterialCatalogViewModel? _materialCatalog;
+    private readonly ComboBox _materialSurfaces = new() { Name = "MaterialSurfaces", PlaceholderText = "Выберите поверхность" };
+    private readonly ComboBox _materialAssignment = new() { Name = "MaterialAssignment", IsEnabled = false };
+    private readonly Button _pickMaterial = new() { Name = "OpenMaterialCatalog", Content = "Выбрать из каталога…", IsEnabled = false };
+    private readonly Button _assignMaterial = new() { Name = "AssignMaterial", Content = "Назначить", IsEnabled = false };
+    private bool _refreshingMaterials;
+
+    private TabItem BuildMaterialsTab()
+    {
+        _pickMaterial.IsVisible = _materialCatalog is not null;
+        _pickMaterial.Click += async (_, _) => await RunFileAction(PickCatalogMaterial);
+
+        _materialSurfaces.SelectionChanged += (_, _) =>
+        {
+            if (_refreshingMaterials)
+                return;
+            _materials.SelectSurface((_materialSurfaces.SelectedItem as SurfaceChoice)?.Id);
+            SynchronizeMaterialAssignment();
+        };
+        _materialAssignment.SelectionChanged += (_, _) =>
+            _assignMaterial.IsEnabled = _materials.SelectedSurface is not null &&
+                _materialAssignment.SelectedItem is MaterialChoice choice && choice.Id != _materials.AssignedMaterial;
+        _assignMaterial.Click += (_, _) =>
+        {
+            if (_materialAssignment.SelectedItem is not MaterialChoice choice)
+                return;
+            var revision = _scene.Revision;
+            if (!_materials.TryAssign(choice.Id, out var error))
+                _status.Text = error;
+            else if (revision != _scene.Revision)
+                SceneChanged();
+        };
+
+        _materialSurfaces.HorizontalAlignment = _materialAssignment.HorizontalAlignment = HorizontalAlignment.Stretch;
+
+        return ToolTab("Материалы", Label("Поверхность", 14, Brushes.White, FontWeight.SemiBold),
+            _materialSurfaces, _materialAssignment, _pickMaterial, _assignMaterial);
+    }
+
+    private void RefreshMaterials()
+    {
+        _refreshingMaterials = true;
+        try
+        {
+            var repeatedNames = _materials.Materials.GroupBy(material => material.Name)
+                .Where(group => group.Skip(1).Any()).Select(group => group.Key).ToHashSet();
+            var choices = _materials.Materials.Select(material => new MaterialChoice(material.Id,
+                repeatedNames.Contains(material.Name)
+                    ? $"{material.Name} · {MaterialCatalogWindow.FormatRgb(material.Reflectance)}"
+                    : material.Name)).ToArray();
+            var names = choices.ToDictionary(choice => choice.Id!.Value, choice => choice.Label);
+            var surfaces = _materials.Surfaces().Select(surface => new SurfaceChoice(surface.Id, surface.Name,
+                surface.Material is { } id ? names[id] : "Без материала")).ToArray();
+
+            _materialAssignment.ItemsSource = new[] { new MaterialChoice(null, "Без материала") }.Concat(choices).ToArray();
+            _materialSurfaces.ItemsSource = surfaces;
+            var selected = surfaces.FirstOrDefault(surface => surface.Id == _materials.SelectedSurface);
+            _materials.SelectSurface(selected?.Id);
+            _materialSurfaces.SelectedItem = selected;
+            SynchronizeMaterialAssignment();
+        }
+        finally
+        {
+            _refreshingMaterials = false;
+        }
+    }
+
+    private async Task PickCatalogMaterial()
+    {
+        if (_materialCatalog is not { } catalog || _materials.SelectedSurface is null)
+            return;
+        await catalog.Load();
+        var entry = await new MaterialCatalogWindow(catalog, selecting: true).ShowDialog<CatalogMaterial?>(this);
+        if (entry is null)
+            return;
+
+        var revision = _scene.Revision;
+        if (!_materials.TryImport(entry, out var id, out var error))
+        {
+            _status.Text = error;
+            return;
+        }
+
+        if (_scene.Revision != revision)
+            SceneChanged();
+        _materialAssignment.SelectedItem = _materialAssignment.Items.OfType<MaterialChoice>()
+            .Single(choice => choice.Id == id);
+    }
+
+    private MenuItem MaterialCatalogMenuItem()
+    {
+        var item = new MenuItem { Name = "ManageMaterialCatalog", Header = "Каталог материалов…" };
+        item.Click += async (_, _) => await RunFileAction(async () =>
+        {
+            if (_materialCatalog is not { } catalog)
+                return;
+            await catalog.Load();
+            await new MaterialCatalogWindow(catalog, selecting: false).ShowDialog(this);
+        });
+        return item;
+    }
+
+    private void SynchronizeMaterialAssignment()
+    {
+        _pickMaterial.IsEnabled = _materialAssignment.IsEnabled = _materials.SelectedSurface is not null;
+        _materialAssignment.SelectedItem = _materialAssignment.IsEnabled
+            ? _materialAssignment.Items.OfType<MaterialChoice>().FirstOrDefault(choice => choice.Id == _materials.AssignedMaterial)
+            : null;
+        _assignMaterial.IsEnabled = false;
+    }
+
+    private sealed record MaterialChoice(Guid? Id, string Label)
+    {
+        public override string ToString() => Label;
+    }
+
+    private sealed record SurfaceChoice(Guid Id, string Name, string Material)
+    {
+        public override string ToString() => $"{Name} · {Material}";
+    }
+}

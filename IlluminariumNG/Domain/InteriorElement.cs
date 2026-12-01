@@ -9,11 +9,15 @@ internal sealed record WallOpening(int Wall, double Offset, double Width, double
     public OpeningCut Cut => new(Offset, Width, Bottom, Height);
 }
 
-internal sealed record Partition(RoomPoint Start, RoomPoint End, double Height) : InteriorElement(Height)
+internal abstract record MaterialElement(double Height) : InteriorElement(Height)
+{
+    public Guid SurfaceId { get; init; } = Guid.NewGuid();
+}
+
+internal sealed record Partition(RoomPoint Start, RoomPoint End, double Height) : MaterialElement(Height)
 {
     public WallSpan Span => new(Start, End);
     public ImmutableArray<OpeningCut> Openings { get; init; } = [];
-    public DiffuseReflectance Reflectance { get; init; }
 }
 
 internal readonly record struct OpeningCut(double Offset, double Width, double Bottom, double Height)
@@ -21,10 +25,8 @@ internal readonly record struct OpeningCut(double Offset, double Width, double B
     public WallPanel Bounds => new(Offset, Offset + Width, Bottom, Bottom + Height);
     public WallSpan Along(WallSpan host) => new(host.At(Offset), host.At(Offset + Width));
 }
-internal sealed record BoxObstacle(RoomPoint First, RoomPoint Opposite, double Height) : InteriorElement(Height)
+internal sealed record BoxObstacle(RoomPoint First, RoomPoint Opposite, double Height) : MaterialElement(Height)
 {
-    public DiffuseReflectance Reflectance { get; init; }
-
     public RoomPoint[] Footprint()
     {
         var left = Math.Min(First.X, Opposite.X);

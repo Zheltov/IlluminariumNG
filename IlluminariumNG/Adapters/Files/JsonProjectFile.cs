@@ -8,7 +8,7 @@ namespace IlluminariumNG.Adapters.Files;
 
 internal sealed class JsonProjectFile : IProjectFile
 {
-    private const int Version = 8;
+    private const int Version = 9;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true
@@ -16,14 +16,16 @@ internal sealed class JsonProjectFile : IProjectFile
 
     private sealed record LegacyProjectData(double Width, double Depth, LightData?[]? Lights);
     private sealed record ProjectData(int FormatVersion, double Height, VertexData?[]? Vertices, LightData?[]? Lights,
-        ElementData?[]? Elements, SurfaceData?[]? Surfaces, ReflectanceData? Reflectance);
-    private sealed record ReflectanceData(double? Floor, double? Ceiling, double? Walls);
+        ElementData?[]? Elements, SurfaceData?[]? Surfaces, Guid[]? WallIds,
+        MaterialData?[]? Materials, AssignmentData?[]? MaterialAssignments);
+    private sealed record MaterialData(Guid? Id, string? Name, double? R, double? G, double? B);
+    private sealed record AssignmentData(Guid? SurfaceId, Guid? MaterialId);
     private sealed record SurfaceData(string? Name, double? X, double? Y, double? Z, double? Width,
         double? Length, bool? IsVertical, double? Azimuth, double? Step);
     private sealed record ElementData(string? Type, double? Height, int? Wall = null,
         double? Offset = null, double? Width = null, double? Bottom = null,
         VertexData? Start = null, VertexData? End = null, OpeningData?[]? Openings = null,
-        double? Reflectance = null);
+        Guid? SurfaceId = null);
     private sealed record OpeningData(double? Offset, double? Width, double? Bottom, double? Height);
     private sealed record VertexData(double? X, double? Y);
     private sealed record LightData(float? X, float? Y, double[]? Vertical, double[]? Horizontal, double[]?[]? Candela,
@@ -54,6 +56,7 @@ internal sealed class JsonProjectFile : IProjectFile
         LightData?[]? lightData;
         InteriorElement[] elements = [];
         CalculationSurface[] surfaces = [];
+        var materials = ProjectMaterials.Empty;
         switch (number)
         {
             case 1:
@@ -75,10 +78,7 @@ internal sealed class JsonProjectFile : IProjectFile
                     throw new FormatException("Некорректные вершины помещения.");
                 try
                 {
-                    room = new Room(data.Vertices.Select(p => new RoomPoint(p!.X!.Value, p.Y!.Value)), data.Height)
-                    {
-                        Reflectance = number >= 8 ? ReadRoomReflectance(data.Reflectance) : default
-                    };
+                    room = new Room(data.Vertices.Select(p => new RoomPoint(p!.X!.Value, p.Y!.Value)), data.Height);
                 }
                 catch (ArgumentException error)
                 {
@@ -99,6 +99,13 @@ internal sealed class JsonProjectFile : IProjectFile
                         throw new FormatException("В файле отсутствует список расчётных поверхностей.");
                     surfaces = data.Surfaces.Select(ReadSurface).ToArray();
                 }
+                if (number == Version)
+                {
+                    if (data.WallIds is not { } wallIds || wallIds.Length != room.Vertices.Count)
+                        throw new FormatException("Некорректный список идентификаторов стен.");
+                    room = room.WithWallIds([.. wallIds]);
+                    materials = ReadMaterials(data, room, elements);
+                }
                 lightData = data.Lights;
                 break;
             default:
@@ -114,7 +121,8 @@ internal sealed class JsonProjectFile : IProjectFile
         return new LightingProject(room, lights)
         {
             Elements = Array.AsReadOnly(elements),
-            Surfaces = Array.AsReadOnly(surfaces)
+            Surfaces = Array.AsReadOnly(surfaces),
+            Materials = materials
         };
     }
 
@@ -130,12 +138,45 @@ internal sealed class JsonProjectFile : IProjectFile
         return surface;
     }
 
-    private static RoomReflectance ReadRoomReflectance(ReflectanceData? data) =>
-        new(ReadReflectance(data?.Floor), ReadReflectance(data?.Ceiling), ReadReflectance(data?.Walls));
+    private static ProjectMaterials ReadMaterials(ProjectData data, Room room, InteriorElement[] elements)
+    {
+        if (data.Materials is not { } definitions || data.MaterialAssignments is not { } assignments)
+            throw new FormatException("В файле отсутствуют материалы или назначения поверхностям.");
 
-    private static DiffuseReflectance ReadReflectance(double? value) =>
-        value is double coefficient && DiffuseReflectance.IsValid(coefficient) ? new(coefficient)
-            : throw new FormatException("Коэффициент отражения должен быть числом от 0 до 1.");
+        var surfaces = new HashSet<Guid>();
+        foreach (var id in PhysicalSurfaces.Ids(room, elements))
+        {
+            if (id == Guid.Empty || !surfaces.Add(id))
+                throw new FormatException("Некорректный или повторяющийся идентификатор поверхности.");
+        }
+
+        var materialIds = new HashSet<Guid>();
+        var materials = ImmutableArray.CreateBuilder<SurfaceMaterial>(definitions.Length);
+        foreach (var entry in definitions)
+        {
+            if (entry is not { Id: Guid id, Name: string name, R: double r, G: double g, B: double b })
+                throw new FormatException("Некорректное описание материала.");
+            var material = new SurfaceMaterial(id, name, new(r, g, b));
+            if (material.Validate() is { } error)
+                throw new FormatException(error);
+            if (!materialIds.Add(id))
+                throw new FormatException("Повторяющийся идентификатор материала.");
+            materials.Add(material);
+        }
+
+        var result = ImmutableDictionary.CreateBuilder<Guid, Guid>();
+        foreach (var entry in assignments)
+        {
+            if (entry is not { SurfaceId: Guid surface, MaterialId: Guid material } ||
+                !surfaces.Contains(surface) || !materialIds.Contains(material) || !result.TryAdd(surface, material))
+                throw new FormatException("Некорректное или повторяющееся назначение материала поверхности.");
+        }
+        return new ProjectMaterials(materials.MoveToImmutable(), result.ToImmutable());
+    }
+
+    private static Guid ReadSurfaceId(Guid? id, int version) => version < Version
+        ? Guid.NewGuid()
+        : id ?? throw new FormatException("В файле отсутствует идентификатор поверхности элемента.");
 
     private static InteriorElement ReadElement(ElementData? data, int version) => data switch
     {
@@ -145,12 +186,12 @@ internal sealed class JsonProjectFile : IProjectFile
           End: { X: double x2, Y: double y2 } } => new Partition(new(x1, y1), new(x2, y2), height)
           {
               Openings = version >= 4 ? ReadOpenings(data.Openings) : [],
-              Reflectance = version >= 8 ? ReadReflectance(data.Reflectance) : default
+              SurfaceId = ReadSurfaceId(data.SurfaceId, version)
           },
         { Type: "obstacle", Height: double height, Start: { X: double x1, Y: double y1 },
           End: { X: double x2, Y: double y2 } } => new BoxObstacle(new(x1, y1), new(x2, y2), height)
           {
-              Reflectance = version >= 8 ? ReadReflectance(data.Reflectance) : default
+              SurfaceId = ReadSurfaceId(data.SurfaceId, version)
           },
         _ => throw new FormatException("Некорректное описание элемента помещения.")
     };
@@ -171,10 +212,10 @@ internal sealed class JsonProjectFile : IProjectFile
         Partition partition => new("partition", partition.Height,
             Start: new(partition.Start.X, partition.Start.Y), End: new(partition.End.X, partition.End.Y),
             Openings: partition.Openings.Select(cut => new OpeningData(cut.Offset, cut.Width, cut.Bottom, cut.Height)).ToArray(),
-            Reflectance: partition.Reflectance.Value),
+            SurfaceId: partition.SurfaceId),
         BoxObstacle obstacle => new("obstacle", obstacle.Height,
             Start: new(obstacle.First.X, obstacle.First.Y), End: new(obstacle.Opposite.X, obstacle.Opposite.Y),
-            Reflectance: obstacle.Reflectance.Value),
+            SurfaceId: obstacle.SurfaceId),
         _ => throw new ArgumentException("Неизвестный тип элемента помещения.", nameof(element))
     };
 
@@ -223,11 +264,14 @@ internal sealed class JsonProjectFile : IProjectFile
         var vertices = project.Room.Vertices.Select(p => new VertexData(p.X, p.Y)).ToArray();
         var surfaces = project.Surfaces.Select(surface => new SurfaceData(surface.Name, surface.Origin.X, surface.Origin.Y,
             surface.Origin.Z, surface.Width, surface.Length, surface.IsVertical, surface.Azimuth, surface.Step)).ToArray();
-        var reflectance = project.Room.Reflectance;
+        var materials = project.Materials.Definitions.Select(material => new MaterialData(material.Id, material.Name,
+            material.Reflectance.R, material.Reflectance.G, material.Reflectance.B)).ToArray();
+        var assignments = project.Materials.Assignments.OrderBy(entry => entry.Key)
+            .Select(entry => new AssignmentData(entry.Key, entry.Value)).ToArray();
         return JsonSerializer.SerializeAsync(stream,
             new ProjectData(Version, project.Room.Height, vertices, lights,
                 project.Elements.Select(WriteElement).ToArray(), surfaces,
-                new(reflectance.Floor.Value, reflectance.Ceiling.Value, reflectance.Walls.Value)), JsonOptions);
+                project.Room.WallIds.ToArray(), materials, assignments), JsonOptions);
     }
 
     public async Task SaveAsync(string path, LightingProject project)

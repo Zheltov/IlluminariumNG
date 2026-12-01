@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using System.Numerics;
 
 namespace IlluminariumNG.Domain;
@@ -56,13 +57,14 @@ internal sealed class Room
             throw new ArgumentException("Площадь контура должна быть больше нуля.");
 
         Vertices = Array.AsReadOnly(points);
+        WallIds = [.. points.Select(_ => Guid.NewGuid())];
         Height = height;
         Winding = Math.Sign(doubleArea);
         Area = Math.Abs(doubleArea) / 2;
     }
 
     public IReadOnlyList<RoomPoint> Vertices { get; }
-    public RoomReflectance Reflectance { get; init; }
+    public ImmutableArray<Guid> WallIds { get; private set; }
     public double MinX { get; }
     public double MinY { get; }
     public double Width { get; }
@@ -70,6 +72,13 @@ internal sealed class Room
     public double Height { get; }
     public int Winding { get; }
     public double Area { get; }
+
+    internal Room WithWallIds(ImmutableArray<Guid> wallIds)
+    {
+        var room = (Room)MemberwiseClone();
+        room.WallIds = wallIds;
+        return room;
+    }
 
     public bool Contains(Vector2 point) => Contains(new RoomPoint(point.X, point.Y));
 
