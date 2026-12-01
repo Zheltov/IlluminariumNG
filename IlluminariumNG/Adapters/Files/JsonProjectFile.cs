@@ -8,7 +8,7 @@ namespace IlluminariumNG.Adapters.Files;
 
 internal sealed class JsonProjectFile : IProjectFile
 {
-    private const int Version = 7;
+    private const int Version = 8;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true
@@ -16,12 +16,14 @@ internal sealed class JsonProjectFile : IProjectFile
 
     private sealed record LegacyProjectData(double Width, double Depth, LightData?[]? Lights);
     private sealed record ProjectData(int FormatVersion, double Height, VertexData?[]? Vertices, LightData?[]? Lights,
-        ElementData?[]? Elements, SurfaceData?[]? Surfaces);
+        ElementData?[]? Elements, SurfaceData?[]? Surfaces, ReflectanceData? Reflectance);
+    private sealed record ReflectanceData(double? Floor, double? Ceiling, double? Walls);
     private sealed record SurfaceData(string? Name, double? X, double? Y, double? Z, double? Width,
         double? Length, bool? IsVertical, double? Azimuth, double? Step);
     private sealed record ElementData(string? Type, double? Height, int? Wall = null,
         double? Offset = null, double? Width = null, double? Bottom = null,
-        VertexData? Start = null, VertexData? End = null, OpeningData?[]? Openings = null);
+        VertexData? Start = null, VertexData? End = null, OpeningData?[]? Openings = null,
+        double? Reflectance = null);
     private sealed record OpeningData(double? Offset, double? Width, double? Bottom, double? Height);
     private sealed record VertexData(double? X, double? Y);
     private sealed record LightData(float? X, float? Y, double[]? Vertical, double[]? Horizontal, double[]?[]? Candela,
@@ -66,13 +68,17 @@ internal sealed class JsonProjectFile : IProjectFile
             case 4:
             case 5:
             case 6:
+            case 7:
             case Version:
                 var data = root.Deserialize<ProjectData>(JsonOptions)!;
                 if (data.Vertices is null || data.Vertices.Any(p => p?.X is null || p.Y is null))
                     throw new FormatException("Некорректные вершины помещения.");
                 try
                 {
-                    room = new Room(data.Vertices.Select(p => new RoomPoint(p!.X!.Value, p.Y!.Value)), data.Height);
+                    room = new Room(data.Vertices.Select(p => new RoomPoint(p!.X!.Value, p.Y!.Value)), data.Height)
+                    {
+                        Reflectance = number >= 8 ? ReadRoomReflectance(data.Reflectance) : default
+                    };
                 }
                 catch (ArgumentException error)
                 {
@@ -82,12 +88,12 @@ internal sealed class JsonProjectFile : IProjectFile
                 {
                     if (data.Elements is null)
                         throw new FormatException("В файле отсутствует список элементов помещения.");
-                    elements = data.Elements.Select(element => ReadElement(element, number >= 4)).ToArray();
+                    elements = data.Elements.Select(element => ReadElement(element, number)).ToArray();
                     var error = InteriorGeometry.Validate(room, elements);
                     if (error is not null)
                         throw new FormatException(error);
                 }
-                if (number == Version)
+                if (number >= 7)
                 {
                     if (data.Surfaces is null)
                         throw new FormatException("В файле отсутствует список расчётных поверхностей.");
@@ -124,17 +130,28 @@ internal sealed class JsonProjectFile : IProjectFile
         return surface;
     }
 
-    private static InteriorElement ReadElement(ElementData? data, bool readPartitionOpenings) => data switch
+    private static RoomReflectance ReadRoomReflectance(ReflectanceData? data) =>
+        new(ReadReflectance(data?.Floor), ReadReflectance(data?.Ceiling), ReadReflectance(data?.Walls));
+
+    private static DiffuseReflectance ReadReflectance(double? value) =>
+        value is double coefficient && DiffuseReflectance.IsValid(coefficient) ? new(coefficient)
+            : throw new FormatException("Коэффициент отражения должен быть числом от 0 до 1.");
+
+    private static InteriorElement ReadElement(ElementData? data, int version) => data switch
     {
         { Type: "opening", Height: double height, Wall: int wall, Offset: double offset,
           Width: double width, Bottom: double bottom } => new WallOpening(wall, offset, width, bottom, height),
         { Type: "partition", Height: double height, Start: { X: double x1, Y: double y1 },
           End: { X: double x2, Y: double y2 } } => new Partition(new(x1, y1), new(x2, y2), height)
           {
-              Openings = readPartitionOpenings ? ReadOpenings(data.Openings) : []
+              Openings = version >= 4 ? ReadOpenings(data.Openings) : [],
+              Reflectance = version >= 8 ? ReadReflectance(data.Reflectance) : default
           },
         { Type: "obstacle", Height: double height, Start: { X: double x1, Y: double y1 },
-          End: { X: double x2, Y: double y2 } } => new BoxObstacle(new(x1, y1), new(x2, y2), height),
+          End: { X: double x2, Y: double y2 } } => new BoxObstacle(new(x1, y1), new(x2, y2), height)
+          {
+              Reflectance = version >= 8 ? ReadReflectance(data.Reflectance) : default
+          },
         _ => throw new FormatException("Некорректное описание элемента помещения.")
     };
 
@@ -153,9 +170,11 @@ internal sealed class JsonProjectFile : IProjectFile
         WallOpening opening => new("opening", opening.Height, opening.Wall, opening.Offset, opening.Width, opening.Bottom),
         Partition partition => new("partition", partition.Height,
             Start: new(partition.Start.X, partition.Start.Y), End: new(partition.End.X, partition.End.Y),
-            Openings: partition.Openings.Select(cut => new OpeningData(cut.Offset, cut.Width, cut.Bottom, cut.Height)).ToArray()),
+            Openings: partition.Openings.Select(cut => new OpeningData(cut.Offset, cut.Width, cut.Bottom, cut.Height)).ToArray(),
+            Reflectance: partition.Reflectance.Value),
         BoxObstacle obstacle => new("obstacle", obstacle.Height,
-            Start: new(obstacle.First.X, obstacle.First.Y), End: new(obstacle.Opposite.X, obstacle.Opposite.Y)),
+            Start: new(obstacle.First.X, obstacle.First.Y), End: new(obstacle.Opposite.X, obstacle.Opposite.Y),
+            Reflectance: obstacle.Reflectance.Value),
         _ => throw new ArgumentException("Неизвестный тип элемента помещения.", nameof(element))
     };
 
@@ -204,9 +223,11 @@ internal sealed class JsonProjectFile : IProjectFile
         var vertices = project.Room.Vertices.Select(p => new VertexData(p.X, p.Y)).ToArray();
         var surfaces = project.Surfaces.Select(surface => new SurfaceData(surface.Name, surface.Origin.X, surface.Origin.Y,
             surface.Origin.Z, surface.Width, surface.Length, surface.IsVertical, surface.Azimuth, surface.Step)).ToArray();
+        var reflectance = project.Room.Reflectance;
         return JsonSerializer.SerializeAsync(stream,
             new ProjectData(Version, project.Room.Height, vertices, lights,
-                project.Elements.Select(WriteElement).ToArray(), surfaces), JsonOptions);
+                project.Elements.Select(WriteElement).ToArray(), surfaces,
+                new(reflectance.Floor.Value, reflectance.Ceiling.Value, reflectance.Walls.Value)), JsonOptions);
     }
 
     public async Task SaveAsync(string path, LightingProject project)

@@ -107,7 +107,7 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights, IRay
         Room candidate;
         try
         {
-            candidate = new Room(vertices, height);
+            candidate = new Room(vertices, height) { Reflectance = Room.Reflectance };
         }
         catch (ArgumentException exception)
         {
@@ -167,6 +167,18 @@ internal sealed class EditorScene(Room room, IEnumerable<Luminaire> lights, IRay
         }
 
         error = null;
+        return true;
+    }
+
+    public bool SetRoomReflectance(RoomReflectance reflectance)
+    {
+        if (Room.Reflectance == reflectance)
+            return false;
+
+        var updated = new Room(Room.Vertices, Room.Height) { Reflectance = reflectance };
+        RecordEdit();
+        Room = updated;
+        InvalidateResult();
         return true;
     }
 

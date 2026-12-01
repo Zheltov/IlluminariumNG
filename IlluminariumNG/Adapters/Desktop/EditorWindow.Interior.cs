@@ -130,9 +130,9 @@ internal sealed partial class EditorWindow
             ShowInTaskbar = false
         };
 
-        TextBox Field(string label, double value)
+        TextBox Field(string label, double value, string? fieldName = null)
         {
-            var input = new TextBox { Text = value.ToString("G", CultureInfo.CurrentCulture) };
+            var input = new TextBox { Name = fieldName, Text = value.ToString("G", CultureInfo.CurrentCulture) };
             fields.Children.Add(new TextBlock { Text = label });
             fields.Children.Add(input);
             return input;
@@ -205,14 +205,17 @@ internal sealed partial class EditorWindow
             var y1 = Field("Y первой точки, м", start.Y);
             var x2 = Field("X второй точки, м", end.X);
             var y2 = Field("Y второй точки, м", end.Y);
+            var coefficient = element is Partition host ? host.Reflectance : ((BoxObstacle)element).Reflectance;
+            var reflectance = Field("Коэффициент отражения (0–1)", coefficient.Value, "ElementReflectance");
             initialHeight = element.Height;
             apply = height =>
             {
                 var a = new RoomPoint(Read(x1), Read(y1));
                 var b = new RoomPoint(Read(x2), Read(y2));
+                var updatedReflectance = ReadReflectance(reflectance);
                 return ApplyElement(element is Partition partition
-                    ? partition with { Start = a, End = b, Height = height }
-                    : new BoxObstacle(a, b, height));
+                    ? partition with { Start = a, End = b, Height = height, Reflectance = updatedReflectance }
+                    : new BoxObstacle(a, b, height) { Reflectance = updatedReflectance });
             };
         }
 

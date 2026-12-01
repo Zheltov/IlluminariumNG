@@ -128,6 +128,8 @@ internal sealed partial class EditorWindow : Window
             ItemSpacing = 6, LineSpacing = 6,
             Children = { Label("Высота, м", 12, Muted), _height, setHeight }
         };
+        var reflectance = new Button { Name = "EditRoomReflectance", Content = "Коэффициенты отражения…" };
+        reflectance.Click += async (_, _) => await EditRoomReflectance();
 
         var add = new Button { Content = "Добавить…" };
         add.Click += async (_, _) => await RunFileAction(OpenCatalog);
@@ -155,7 +157,7 @@ internal sealed partial class EditorWindow : Window
 
         _workMode.Items.Add(ToolTab("Геометрия",
             Label("Контур помещения", 14, Brushes.White, FontWeight.SemiBold),
-            outlineToolbar, roomHeight,
+            outlineToolbar, roomHeight, reflectance,
             Label("Элементы помещения", 14, Brushes.White, FontWeight.SemiBold),
             InteriorToolbar()));
         _workMode.Items.Add(ToolTab("Светильники",

@@ -13,6 +13,7 @@ internal sealed record Partition(RoomPoint Start, RoomPoint End, double Height) 
 {
     public WallSpan Span => new(Start, End);
     public ImmutableArray<OpeningCut> Openings { get; init; } = [];
+    public DiffuseReflectance Reflectance { get; init; }
 }
 
 internal readonly record struct OpeningCut(double Offset, double Width, double Bottom, double Height)
@@ -22,6 +23,8 @@ internal readonly record struct OpeningCut(double Offset, double Width, double B
 }
 internal sealed record BoxObstacle(RoomPoint First, RoomPoint Opposite, double Height) : InteriorElement(Height)
 {
+    public DiffuseReflectance Reflectance { get; init; }
+
     public RoomPoint[] Footprint()
     {
         var left = Math.Min(First.X, Opposite.X);

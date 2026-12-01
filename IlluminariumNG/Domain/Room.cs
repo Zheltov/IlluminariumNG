@@ -62,6 +62,7 @@ internal sealed class Room
     }
 
     public IReadOnlyList<RoomPoint> Vertices { get; }
+    public RoomReflectance Reflectance { get; init; }
     public double MinX { get; }
     public double MinY { get; }
     public double Width { get; }
