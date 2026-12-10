@@ -5,51 +5,87 @@ internal interface IRayVisibility : IDisposable
     bool IsBlocked(ScenePoint source, ScenePoint target);
 }
 
+internal interface IRayIntersections
+{
+    RaySurfaceHit? Intersect(ScenePoint origin, ScenePoint direction);
+}
+
+internal readonly record struct RaySurface(Guid MaterialSurface, int Facet = 0, bool Back = false);
+internal readonly record struct RaySurfaceHit(ScenePoint Position, ScenePoint Normal, RaySurface Surface);
 internal readonly record struct ShadowQuad(ScenePoint A, ScenePoint B, ScenePoint C, ScenePoint D);
+internal readonly record struct SceneTriangle(ScenePoint A, ScenePoint B, ScenePoint C,
+    ScenePoint Normal, RaySurface Surface, bool DoubleSided = false);
 
 internal sealed class ShadowGeometry(Room room, IReadOnlyList<InteriorElement> elements,
     CancellationToken cancellation = default)
 {
     public const double EndpointTolerance = 1e-6;
     private readonly BoxObstacle[] _boxes = [.. elements.OfType<BoxObstacle>()];
-    private readonly (WallSpan Span, WallPanel Panel)[] _panels =
+    private readonly (WallSpan Span, WallPanel Panel, Guid Surface, int Winding)[] _panels =
         [
             .. Enumerable.Range(0, room.Vertices.Count)
                 .SelectMany(index =>
                 {
                     cancellation.ThrowIfCancellationRequested();
                     return InteriorGeometry.WallPanels(room, index, elements)
-                        .Select(panel => (room.Wall(index), panel));
+                        .Select(panel => (room.Wall(index), panel, room.WallIds[index], room.Winding));
                 }),
             .. elements.OfType<Partition>().SelectMany(partition =>
             {
                 cancellation.ThrowIfCancellationRequested();
                 return InteriorGeometry.SurfacePanels(partition.Span.Length, partition.Height, partition.Openings)
-                    .Select(panel => (partition.Span, panel));
+                    .Select(panel => (partition.Span, panel, partition.SurfaceId, 0));
             }),
         ];
 
-    public IEnumerable<ShadowQuad> Quads(CancellationToken cancellation = default)
+    public IEnumerable<ShadowQuad> Quads(CancellationToken cancellation = default) =>
+        Faces(cancellation).Select(face => face.Quad);
+
+    public IEnumerable<SceneTriangle> BarrierTriangles(CancellationToken cancellation)
     {
-        foreach (var (span, panel) in _panels)
+        foreach (var (quad, normal, surface, doubleSided) in Faces(cancellation))
+        {
+            yield return new(quad.A, quad.B, quad.C, normal, surface, doubleSided);
+            yield return new(quad.A, quad.C, quad.D, normal, surface, doubleSided);
+        }
+    }
+
+    public IEnumerable<SceneTriangle> HorizontalTriangles(CancellationToken cancellation)
+    {
+        foreach (var (a, b, c) in room.Triangulate(cancellation))
+        {
+            yield return new(At(a, 0), At(b, 0), At(c, 0), new(0, 0, 1), new(PhysicalSurfaces.Floor));
+            yield return new(At(a, room.Height), At(c, room.Height), At(b, room.Height),
+                new(0, 0, -1), new(PhysicalSurfaces.Ceiling));
+        }
+    }
+
+    private IEnumerable<(ShadowQuad Quad, ScenePoint Normal, RaySurface Surface, bool DoubleSided)> Faces(
+        CancellationToken cancellation)
+    {
+        foreach (var (span, panel, surface, winding) in _panels)
         {
             cancellation.ThrowIfCancellationRequested();
             var left = span.At(panel.Left);
             var right = span.At(panel.Right);
-            yield return new(At(left, panel.Bottom), At(right, panel.Bottom),
-                At(right, panel.Top), At(left, panel.Top));
+            yield return (new(At(left, panel.Bottom), At(right, panel.Bottom),
+                At(right, panel.Top), At(left, panel.Top)), SideNormal(span, winding < 0 ? -1 : 1),
+                new(surface), winding == 0);
         }
 
         foreach (var box in _boxes)
         {
             cancellation.ThrowIfCancellationRequested();
             var p = box.Footprint();
-            yield return new(At(p[0], 0), At(p[1], 0), At(p[2], 0), At(p[3], 0));
-            yield return new(At(p[0], box.Height), At(p[1], box.Height), At(p[2], box.Height), At(p[3], box.Height));
+            yield return (new(At(p[0], 0), At(p[1], 0), At(p[2], 0), At(p[3], 0)),
+                new(0, 0, -1), new(box.SurfaceId, 0), false);
+            yield return (new(At(p[0], box.Height), At(p[1], box.Height), At(p[2], box.Height), At(p[3], box.Height)),
+                new(0, 0, 1), new(box.SurfaceId, 1), false);
             for (var i = 0; i < p.Length; i++)
             {
                 var next = p[(i + 1) % p.Length];
-                yield return new(At(p[i], 0), At(next, 0), At(next, box.Height), At(p[i], box.Height));
+                yield return (new(At(p[i], 0), At(next, 0), At(next, box.Height), At(p[i], box.Height)),
+                    SideNormal(new(p[i], next), -1), new(box.SurfaceId, i + 2), false);
             }
         }
     }
@@ -57,7 +93,7 @@ internal sealed class ShadowGeometry(Room room, IReadOnlyList<InteriorElement> e
     // Triangle traversal omits coplanar rays and rays entirely inside a solid.
     public bool BlocksDegenerateSegment(ScenePoint source, ScenePoint target, double inset)
     {
-        foreach (var (span, panel) in _panels)
+        foreach (var (span, panel, _, _) in _panels)
         {
             var length = span.Length;
             var ux = (span.End.X - span.Start.X) / length;
@@ -129,4 +165,7 @@ internal sealed class ShadowGeometry(Room room, IReadOnlyList<InteriorElement> e
     }
 
     private static ScenePoint At(RoomPoint point, double z) => new(point.X, point.Y, z);
+
+    private static ScenePoint SideNormal(WallSpan span, int sign) =>
+        new ScenePoint(span.Start.Y - span.End.Y, span.End.X - span.Start.X, 0) * (sign / span.Length);
 }

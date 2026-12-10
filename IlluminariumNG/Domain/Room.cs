@@ -106,6 +106,40 @@ internal sealed class Room
 
     public WallSpan Wall(int index) => new(Vertices[index], Vertices[(index + 1) % Vertices.Count]);
 
+    public IEnumerable<(RoomPoint A, RoomPoint B, RoomPoint C)> Triangulate(CancellationToken cancellation)
+    {
+        var points = (Winding > 0 ? Vertices : Vertices.Reverse()).ToList();
+        while (points.Count > 3)
+        {
+            cancellation.ThrowIfCancellationRequested();
+            var clipped = false;
+            for (var i = 0; i < points.Count; i++)
+            {
+                var a = points[(i + points.Count - 1) % points.Count];
+                var b = points[i];
+                var c = points[(i + 1) % points.Count];
+                var turn = Cross(a, b, c);
+                if (turn < 0 || turn > 0 && points.Any(p => p != a && p != b && p != c &&
+                    Cross(a, b, p) >= 0 && Cross(b, c, p) >= 0 && Cross(c, a, p) >= 0))
+                {
+                    continue;
+                }
+
+                points.RemoveAt(i);
+                clipped = true;
+                if (turn > 0)
+                    yield return (a, b, c);
+                break;
+            }
+
+            if (!clipped)
+                throw new InvalidOperationException("Не удалось разбить контур помещения на треугольники.");
+        }
+
+        if (Cross(points[0], points[1], points[2]) > 0)
+            yield return (points[0], points[1], points[2]);
+    }
+
     public bool ContainsSegment(RoomPoint start, RoomPoint end, bool requireInterior = false)
     {
         if (start == end || !Contains(start) || !Contains(end))

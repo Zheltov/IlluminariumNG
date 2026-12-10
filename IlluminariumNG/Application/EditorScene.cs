@@ -18,8 +18,10 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
     public IReadOnlyList<InteriorElement> Elements { get; private set; } = [];
     public IReadOnlyList<CalculationSurface> Surfaces { get; private set; } = [];
     public int SelectedSurface { get; private set; } = -1;
+    public ReflectionQuality SelectedReflectionQuality { get; private set; }
     public CalculationGrid? ResultGrid { get; private set; }
-    public double[,]? Result { get; private set; }
+    public IlluminanceResult? CalculationResult { get; private set; }
+    public double[,]? Result => CalculationResult?.Total;
     public int Revision { get; private set; }
     public long StateId { get; private set; }
     public long SavedStateId { get; private set; }
@@ -47,15 +49,28 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
         var room = Room;
         var lights = _lights.ToArray();
         var elements = Elements;
+        var materials = Materials;
         var revision = Revision;
+        var quality = SelectedReflectionQuality;
         var grid = ActiveCalculationGrid();
         var result = await Task.Run(() =>
         {
             cancellation.ThrowIfCancellationRequested();
             using var visibility = visibilityFactory?.Create(room, elements, cancellation);
-            return Illuminance.Calculate(room, lights, grid, cancellation, visibility, progress);
+            var reflectance = materials.ReflectanceBySurface();
+            DiffuseReflections? reflections = null;
+            if (lights.Length > 0 && reflectance.Count > 0)
+            {
+                if (visibility is not IRayIntersections intersections)
+                    throw new RayVisibilityException("Для расчёта отражений требуется трассировка лучей в Intel Embree 4.");
+
+                reflections = DiffuseReflections.Prepare(room, lights, intersections, reflectance,
+                    PhotonMappingSettings.For(quality), cancellation);
+            }
+
+            return Illuminance.CalculateWithReflections(room, lights, grid, visibility, progress, reflections, cancellation);
         }, cancellation);
-        return !cancellation.IsCancellationRequested && TryPublishResult(revision, result, grid) ? result : null;
+        return !cancellation.IsCancellationRequested && TryPublishResult(revision, result, grid) ? result.Total : null;
     }
 
     private void MarkSaved(long stateId) => SavedStateId = stateId;
@@ -313,6 +328,16 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
         ? CalculationGrid.WorkPlane(Room)
         : Surfaces[SelectedSurface].CreateGrid();
 
+    public bool SelectReflectionQuality(ReflectionQuality quality)
+    {
+        if (SelectedReflectionQuality == quality)
+            return false;
+
+        SelectedReflectionQuality = quality;
+        InvalidateResult();
+        return true;
+    }
+
     public void SelectSurface(int index)
     {
         ArgumentOutOfRangeException.ThrowIfLessThan(index, -1);
@@ -386,20 +411,23 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
         InvalidateResult();
     }
 
-    public bool TryPublishResult(int revision, double[,] result, CalculationGrid? grid = null)
+    public bool TryPublishResult(int revision, double[,] result, CalculationGrid? grid = null) =>
+        TryPublishResult(revision, IlluminanceResult.FromDirect(result), grid);
+
+    private bool TryPublishResult(int revision, IlluminanceResult result, CalculationGrid? grid)
     {
         if (revision != Revision)
             return false;
 
         ResultGrid = grid ?? ActiveCalculationGrid();
-        Result = result;
+        CalculationResult = result;
         return true;
     }
 
     private void InvalidateResult()
     {
         Revision++;
-        Result = null;
+        CalculationResult = null;
         ResultGrid = null;
     }
 }

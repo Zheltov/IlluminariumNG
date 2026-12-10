@@ -56,12 +56,17 @@ public class CalculationSurfaceEditorTests
                 window.UpdateLayout();
                 Assert.That(cancelTool.IsEffectivelyVisible, Is.False);
                 var list = Control<ComboBox>("CalculationSurfaces");
+                var quality = Control<ComboBox>("ReflectionQuality");
                 var orientation = Control<ComboBox>("SurfaceOrientation");
                 var name = Control<TextBox>("SurfaceName");
                 var add = Control<Button>("AddSurface");
                 var apply = Control<Button>("ApplySurface");
 
                 Assert.That(list.SelectedIndex, Is.Zero);
+                Assert.That(quality.Items.Count, Is.EqualTo(2));
+                Assert.That(quality.Items[0], Is.EqualTo("Быстрое"));
+                Assert.That(quality.Items[1], Is.EqualTo("Точное"));
+                Assert.That(quality.SelectedIndex, Is.Zero);
                 var remove = Control<Button>("RemoveSurface");
                 Assert.That(add.Content, Is.EqualTo("Создать поверхность"));
                 Assert.That(apply.IsVisible, Is.False);
@@ -80,6 +85,9 @@ public class CalculationSurfaceEditorTests
                 Assert.That(window.ResultGrid!.IsVertical, Is.False);
                 Assert.That(window.ResultGrid.Columns, Is.EqualTo(4));
                 Assert.That(window.ResultGrid.Origin.Z, Is.EqualTo(Room.WorkHeight));
+                quality.SelectedIndex = 1;
+                Assert.That(window.Result, Is.Null);
+                await Calculate();
 
                 name.Text = "Стена";
                 orientation.SelectedIndex = 1;

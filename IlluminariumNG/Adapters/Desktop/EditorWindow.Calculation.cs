@@ -8,6 +8,12 @@ internal sealed partial class EditorWindow
 {
     private const string WorkPlaneName = "Рабочая плоскость · 0,8 м";
     private readonly ComboBox _surfaceList = new() { Name = "CalculationSurfaces" };
+    private readonly ComboBox _reflectionQuality = new()
+    {
+        Name = "ReflectionQuality",
+        Items = { "Быстрое", "Точное" },
+        SelectedIndex = 0
+    };
     private readonly TextBox _surfaceName = new() { Name = "SurfaceName" };
     private readonly ComboBox _surfaceOrientation = new()
     {
@@ -27,6 +33,20 @@ internal sealed partial class EditorWindow
 
     private TabItem BuildCalculationTab()
     {
+        _reflectionQuality.SelectionChanged += (_, _) =>
+        {
+            if (_reflectionQuality.SelectedIndex < 0)
+                return;
+
+            var quality = _reflectionQuality.SelectedIndex == 0 ? ReflectionQuality.Fast : ReflectionQuality.Accurate;
+            if (!_scene.SelectReflectionQuality(quality))
+                return;
+
+            CancelCalculation();
+            _resultStatus = "Качество изменено · запустите расчёт";
+            Refresh();
+        };
+
         _surfaceList.SelectionChanged += (_, _) =>
         {
             if (_updatingSurfaceList || _surfaceList.SelectedIndex < 0)
@@ -62,7 +82,9 @@ internal sealed partial class EditorWindow
             SceneChanged();
         };
 
-        return ToolTab("Расчёт", Label("Поверхности проекта", 14, Muted), _surfaceList,
+        return ToolTab("Расчёт", Label("Качество отражений", 12, Muted), _reflectionQuality,
+            Label("Вклад света", 12, Muted), BuildMapComponentSelector(),
+            Label("Поверхности проекта", 14, Muted), _surfaceList,
             Label("Название", 12, Muted), _surfaceName, _surfaceOrientation, fields,
             new WrapPanel { ItemSpacing = 5, LineSpacing = 5, Children = { add, _applySurface, _removeSurface } });
     }

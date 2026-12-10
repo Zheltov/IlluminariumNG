@@ -58,4 +58,9 @@ internal readonly struct LuminaireRotation
         var azimuth = (Math.Atan2(localY, localX) * degrees + 360) % 360;
         return (Math.Acos(down) * degrees, azimuth);
     }
+
+    public ScenePoint WorldDirection(ScenePoint direction) => new(
+        Across.X * direction.X + Side.X * direction.Y + Axis.X * direction.Z,
+        Across.Y * direction.X + Side.Y * direction.Y + Axis.Y * direction.Z,
+        Across.Z * direction.X + Side.Z * direction.Y + Axis.Z * direction.Z);
 }

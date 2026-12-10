@@ -73,6 +73,19 @@ public class CalculationProgressTests
                 Click(button);
                 await WaitFor(() => window.Result is not null && Equals(button.Content, "Рассчитать"));
                 var previous = window.Result;
+                IlluminanceCell? selected = null;
+                if (!editScene)
+                {
+                    window.GetVisualDescendants().OfType<TabControl>().Single(tab => tab.Name == "WorkMode").SelectedIndex = 2;
+                    window.UpdateLayout();
+                    window.GetVisualDescendants().OfType<ComboBox>().Single(box => box.Name == "IlluminanceComponent").SelectedIndex = 1;
+                    var plan = MaterialSurfaceSelectionTests.ActiveView(window);
+                    var center = window.ResultGrid!.At(0.5, 0.5);
+                    MaterialSurfaceSelectionTests.ClickAt(window, plan, plan.Project(center.X, center.Y));
+                    selected = window.IlluminanceMap.SelectedCell;
+                    Assert.That(selected, Is.Not.Null);
+                }
+
                 factory.Pause = duringPreparation ? Phase.Preparing : Phase.Calculating;
                 Click(button);
                 Assert.That(bar.IsVisible, Is.True);
@@ -105,6 +118,9 @@ public class CalculationProgressTests
                 await WaitFor(() => Equals(button.Content, "Рассчитать"));
                 Assert.That(bar.IsVisible, Is.False);
                 Assert.That(window.Result, Is.SameAs(editScene ? null : previous));
+                Assert.That(window.IlluminanceMap.SelectedCell, Is.EqualTo(selected));
+                Assert.That(window.IlluminanceMap.Component,
+                    Is.EqualTo(editScene ? IlluminanceComponent.Total : IlluminanceComponent.Direct));
                 Assert.That(phase.Text, Is.Empty);
                 var status = editScene ? "Сцена изменена · запустите расчёт" : "Расчёт отменён";
                 Assert.That(window.GetVisualDescendants().OfType<TextBlock>().Any(t => t.Text == status), Is.True);
@@ -113,6 +129,8 @@ public class CalculationProgressTests
                 Click(button);
                 await WaitFor(() => window.Result is not null && !ReferenceEquals(window.Result, previous));
                 Assert.That(bar.IsVisible, Is.False);
+                Assert.That(window.IlluminanceMap.SelectedCell, Is.Null);
+                Assert.That(window.IlluminanceMap.Component, Is.EqualTo(IlluminanceComponent.Total));
                 return true;
             }
             finally

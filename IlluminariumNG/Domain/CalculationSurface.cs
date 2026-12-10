@@ -3,7 +3,10 @@ namespace IlluminariumNG.Domain;
 internal readonly record struct ScenePoint(double X, double Y, double Z)
 {
     public static ScenePoint operator +(ScenePoint a, ScenePoint b) => new(a.X + b.X, a.Y + b.Y, a.Z + b.Z);
+    public static ScenePoint operator -(ScenePoint a, ScenePoint b) => new(a.X - b.X, a.Y - b.Y, a.Z - b.Z);
     public static ScenePoint operator *(ScenePoint point, double scale) => new(point.X * scale, point.Y * scale, point.Z * scale);
+
+    public double Dot(ScenePoint other) => X * other.X + Y * other.Y + Z * other.Z;
 }
 
 internal sealed record CalculationSurface(string Name, ScenePoint Origin, double Width, double Length,

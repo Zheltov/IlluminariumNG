@@ -10,12 +10,9 @@ internal sealed partial class SceneView
     private static readonly IBrush SelectedFace = Brush.Parse("#376D64");
     private static readonly IBrush SelectedFloorOverlay = Brush.Parse("#6072E5CB");
     private readonly Pen _selectedFaceEdge = new(Accent, 2);
-    private const double MaterialClickDistance = 4;
     private bool _pendingMaterialClick;
 
     private delegate void VisitFace(Guid surface, StreamGeometry geometry, IBrush fill, Pen? edge);
-
-    private bool IsMaterialClick(Point point) => Point.Distance(point, _last) <= MaterialClickDistance;
 
     private StreamGeometry RoomFace(double height) =>
         Shape([.. editor.Room.Vertices.Select(point => At(point, height))]);
@@ -62,7 +59,11 @@ internal sealed partial class SceneView
 
         VisitOrbitInterior(context, visit);
         if (context is not null)
+        {
+            if (editor.InspectsIlluminance)
+                DrawIlluminance(context);
             DrawLights(context);
+        }
 
         if (editor.ShowsMaterialCeiling)
             visit(PhysicalSurfaces.Ceiling, RoomFace(editor.Room.Height), Ceiling, _edge);

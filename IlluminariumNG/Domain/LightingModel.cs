@@ -98,6 +98,24 @@ internal sealed record Photometry(double[] Vertical, double[] Horizontal, double
     }
 }
 
+internal sealed record IlluminanceResult(double[,] Direct, double[,] Reflected, double[,] Total)
+{
+    public static IlluminanceResult FromDirect(double[,] direct)
+    {
+        var reflected = new double[direct.GetLength(0), direct.GetLength(1)];
+        for (var y = 0; y < direct.GetLength(1); y++)
+        {
+            for (var x = 0; x < direct.GetLength(0); x++)
+            {
+                if (double.IsNaN(direct[x, y]))
+                    reflected[x, y] = double.NaN;
+            }
+        }
+
+        return new(direct, reflected, direct);
+    }
+}
+
 internal static class Illuminance
 {
     public const int Columns = 32;
@@ -110,9 +128,15 @@ internal static class Illuminance
         Calculate(room, lights, CalculationGrid.WorkPlane(room), cancellation);
 
     public static double[,] Calculate(Room room, IReadOnlyList<Luminaire> lights, CalculationGrid grid,
-        CancellationToken cancellation, IRayVisibility? visibility = null, IProgress<int>? progress = null)
+        CancellationToken cancellation, IRayVisibility? visibility = null, IProgress<int>? progress = null) =>
+        CalculateWithReflections(room, lights, grid, visibility, progress, null, cancellation).Direct;
+
+    public static IlluminanceResult CalculateWithReflections(Room room, IReadOnlyList<Luminaire> lights, CalculationGrid grid,
+        IRayVisibility? visibility, IProgress<int>? progress, DiffuseReflections? reflections, CancellationToken cancellation)
     {
         var result = new double[grid.Columns, grid.Rows];
+        var reflected = new double[grid.Columns, grid.Rows];
+        var combined = reflections is null ? result : new double[grid.Columns, grid.Rows];
         var sources = lights.Select(light => (
             light.Position, light.Distribution,
             Height: light.Placement.HeightIn(room),
@@ -137,7 +161,7 @@ internal static class Illuminance
                 var point = grid.At(x + 0.5, y + 0.5);
                 if (point.Z < 0 || point.Z > room.Height || !room.Contains(new RoomPoint(point.X, point.Y)))
                 {
-                    result[x, y] = double.NaN;
+                    result[x, y] = reflected[x, y] = combined[x, y] = double.NaN;
                     continue;
                 }
 
@@ -159,11 +183,17 @@ internal static class Illuminance
                     var (gamma, azimuth) = Rotation.LocalAngles(dx, dy, dz, distance);
                     result[x, y] += Distribution.Intensity(gamma, azimuth) * cosine / (distance * distance);
                 }
+
+                if (reflections is not null)
+                {
+                    reflected[x, y] = reflections.At(point, grid.Normal, cancellation).Sum;
+                    combined[x, y] = result[x, y] + reflected[x, y];
+                }
             }
         }
 
         cancellation.ThrowIfCancellationRequested();
         progress?.Report(100);
-        return result;
+        return new(result, reflected, combined);
     }
 }

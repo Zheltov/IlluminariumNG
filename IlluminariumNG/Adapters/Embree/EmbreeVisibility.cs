@@ -22,11 +22,16 @@ internal sealed class EmbreeVisibilityFactory : IRayVisibilityFactory
     }
 }
 
-internal sealed unsafe partial class EmbreeVisibility : IRayVisibility
+internal sealed unsafe partial class EmbreeVisibility : IRayVisibility, IRayIntersections
 {
+    private const uint BarrierMask = 1;
+    private const uint HorizontalMask = 2;
     private readonly ShadowGeometry _geometry;
     private readonly double _originX;
     private readonly double _originY;
+    private readonly SceneTriangle[] _barriers;
+    private readonly SceneTriangle[] _horizontal;
+    private readonly uint _barrierGeometry;
     private static readonly Native.ProgressMonitor ContinueBuilding = (context, _) =>
         !((CancellationToken)GCHandle.FromIntPtr(context).Target!).IsCancellationRequested;
 
@@ -45,7 +50,10 @@ internal sealed unsafe partial class EmbreeVisibility : IRayVisibility
             _scene = Native.rtcNewScene(_device);
             Check(_scene != 0);
             Native.rtcSetSceneFlags(_scene, 1 << 2); // RTC_SCENE_FLAG_ROBUST
-            AddMesh([.. geometry.Quads(cancellation)], cancellation);
+            _barriers = [.. geometry.BarrierTriangles(cancellation)];
+            _horizontal = [.. geometry.HorizontalTriangles(cancellation)];
+            _barrierGeometry = AddMesh(_barriers, BarrierMask, cancellation);
+            AddMesh(_horizontal, HorizontalMask, cancellation);
             CommitScene(cancellation);
         }
         catch
@@ -80,7 +88,7 @@ internal sealed unsafe partial class EmbreeVisibility : IRayVisibility
         }
     }
 
-    private void AddMesh(ShadowQuad[] quads, CancellationToken cancellation)
+    private uint AddMesh(SceneTriangle[] triangles, uint mask, CancellationToken cancellation)
     {
         const int triangle = 0;
         const int index = 0;
@@ -91,31 +99,30 @@ internal sealed unsafe partial class EmbreeVisibility : IRayVisibility
         Check(mesh != 0);
         try
         {
-            var vertices = (float*)Native.rtcSetNewGeometryBuffer(mesh, vertex, 0, float3, 12, (nuint)quads.Length * 4);
-            var indices = (uint*)Native.rtcSetNewGeometryBuffer(mesh, index, 0, uint3, 12, (nuint)quads.Length * 2);
+            var vertices = (float*)Native.rtcSetNewGeometryBuffer(mesh, vertex, 0, float3, 12, (nuint)triangles.Length * 3);
+            var indices = (uint*)Native.rtcSetNewGeometryBuffer(mesh, index, 0, uint3, 12, (nuint)triangles.Length);
             Check(vertices != null && indices != null);
-            for (var i = 0; i < quads.Length; i++)
+            for (var i = 0; i < triangles.Length; i++)
             {
                 cancellation.ThrowIfCancellationRequested();
-                var face = quads[i];
+                var face = triangles[i];
                 WriteVertex(vertices, face.A);
                 WriteVertex(vertices + 3, face.B);
                 WriteVertex(vertices + 6, face.C);
-                WriteVertex(vertices + 9, face.D);
-                vertices += 12;
+                vertices += 9;
 
-                var first = (uint)i * 4;
+                var first = (uint)i * 3;
                 indices[0] = first;
                 indices[1] = first + 1;
                 indices[2] = first + 2;
-                indices[3] = first;
-                indices[4] = first + 2;
-                indices[5] = first + 3;
-                indices += 6;
+                indices += 3;
             }
 
+            Native.rtcSetGeometryMask(mesh, mask);
             Native.rtcCommitGeometry(mesh);
-            Check(Native.rtcAttachGeometry(_scene, mesh) != uint.MaxValue);
+            var id = Native.rtcAttachGeometry(_scene, mesh);
+            Check(id != uint.MaxValue);
+            return id;
         }
         finally
         {
@@ -154,10 +161,41 @@ internal sealed unsafe partial class EmbreeVisibility : IRayVisibility
             Dx = (float)dx,
             Dy = (float)dy,
             Dz = (float)dz,
-            Mask = uint.MaxValue
+            Mask = BarrierMask
         };
         Native.rtcOccluded1(_scene, ray, 0);
         return ray->Far < 0 || _geometry.BlocksDegenerateSegment(source, target, inset);
+    }
+
+    public RaySurfaceHit? Intersect(ScenePoint origin, ScenePoint direction)
+    {
+        ObjectDisposedException.ThrowIf(_scene == 0, this);
+        var storage = stackalloc byte[sizeof(RayHit) + 15];
+        var hit = (RayHit*)(((nuint)storage + 15) & ~(nuint)15);
+        hit->Ray = new Ray
+        {
+            X = (float)(origin.X - _originX),
+            Y = (float)(origin.Y - _originY),
+            Z = (float)origin.Z,
+            Near = (float)ShadowGeometry.EndpointTolerance,
+            Far = float.PositiveInfinity,
+            Dx = (float)direction.X,
+            Dy = (float)direction.Y,
+            Dz = (float)direction.Z,
+            Mask = BarrierMask | HorizontalMask
+        };
+        hit->Geometry = uint.MaxValue;
+        Native.rtcIntersect1(_scene, hit, 0);
+        if (hit->Geometry == uint.MaxValue)
+            return null;
+
+        var triangle = (hit->Geometry == _barrierGeometry ? _barriers : _horizontal)[hit->Primitive];
+        var back = triangle.Normal.Dot(direction) > 0;
+        if (back && !triangle.DoubleSided)
+            return null;
+
+        var position = triangle.A + (triangle.B - triangle.A) * hit->U + (triangle.C - triangle.A) * hit->V;
+        return new(position, back ? triangle.Normal * -1 : triangle.Normal, triangle.Surface with { Back = back });
     }
 
     private void Check(bool success = true)
@@ -192,6 +230,18 @@ internal sealed unsafe partial class EmbreeVisibility : IRayVisibility
         public float Dx, Dy, Dz, Time;
         public float Far;
         public uint Mask, Id, Flags;
+    }
+
+    // The prefix is common to Embree 4 builds. Reserve space for the instance IDs
+    // and optional instance-array fields following the geometry ID.
+    [StructLayout(LayoutKind.Explicit, Size = 192)]
+    private struct RayHit
+    {
+        [FieldOffset(0)] public Ray Ray;
+        [FieldOffset(60)] public float U;
+        [FieldOffset(64)] public float V;
+        [FieldOffset(68)] public uint Primitive;
+        [FieldOffset(72)] public uint Geometry;
     }
 
     private static partial class Native
@@ -233,11 +283,13 @@ internal sealed unsafe partial class EmbreeVisibility : IRayVisibility
         [LibraryImport(Library)] public static partial void rtcCommitScene(nint scene);
         [LibraryImport(Library)] public static partial nint rtcNewGeometry(nint device, int type);
         [LibraryImport(Library)] public static partial void rtcReleaseGeometry(nint geometry);
+        [LibraryImport(Library)] public static partial void rtcSetGeometryMask(nint geometry, uint mask);
         [LibraryImport(Library)]
         public static partial nint rtcSetNewGeometryBuffer(nint geometry, int type, uint slot,
             int format, nuint stride, nuint count);
         [LibraryImport(Library)] public static partial void rtcCommitGeometry(nint geometry);
         [LibraryImport(Library)] public static partial uint rtcAttachGeometry(nint scene, nint geometry);
         [LibraryImport(Library)] public static partial void rtcOccluded1(nint scene, Ray* ray, nint arguments);
+        [LibraryImport(Library)] public static partial void rtcIntersect1(nint scene, RayHit* ray, nint arguments);
     }
 }

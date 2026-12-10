@@ -62,6 +62,51 @@ public class EmbreeVisibilityTests
 
     [TestCase(false)]
     [TestCase(true)]
+    public void ClosestHitUsesConcaveShellAndIgnoresTheStartingFace(bool reverse)
+    {
+        RoomPoint[] outline = [new(0, 0), new(3, 0), new(6, 0), new(6, 2), new(2, 2), new(2, 6), new(0, 6)];
+        var room = new Room(reverse ? outline.Reverse() : outline, 3);
+        using var visibility = Create(room, []);
+        var intersections = (IRayIntersections)visibility;
+        var floor = intersections.Intersect(new(1, 4, 3), new(0, 0, -1));
+        var ceiling = intersections.Intersect(new(4, 1, 0), new(0, 0, 1));
+        var wall = intersections.Intersect(new(1, 4, 1), new(1, 0, 0));
+        Assert.Multiple(() =>
+        {
+            Assert.That(floor?.Surface.MaterialSurface, Is.EqualTo(PhysicalSurfaces.Floor));
+            Assert.That(floor?.Position.Z, Is.Zero);
+            Assert.That(floor?.Normal, Is.EqualTo(new ScenePoint(0, 0, 1)));
+            Assert.That(ceiling?.Surface.MaterialSurface, Is.EqualTo(PhysicalSurfaces.Ceiling));
+            Assert.That(ceiling?.Position.Z, Is.EqualTo(3));
+            Assert.That(ceiling?.Normal, Is.EqualTo(new ScenePoint(0, 0, -1)));
+            Assert.That(wall?.Normal, Is.EqualTo(new ScenePoint(-1, 0, 0)));
+            Assert.That(intersections.Intersect(new(4, 4, 1), new(0, 0, 1)), Is.Null);
+            Assert.That(intersections.Intersect(new(4, 4, 1), new(-1, 0, 0)), Is.Null);
+            Assert.That(visibility.IsBlocked(new(1, 4, -1), new(1, 4, 1)), Is.False);
+        });
+    }
+
+    [Test]
+    public void ClosestHitSeparatesPartitionSidesAndPassesThroughDoor()
+    {
+        using var visibility = Create(Room, [WithDoor]);
+        var intersections = (IRayIntersections)visibility;
+        var front = intersections.Intersect(new(2, 2, 1), new(0, 1, 0));
+        var back = intersections.Intersect(new(2, 4, 1), new(0, -1, 0));
+        var through = intersections.Intersect(new(4, 2, 1), new(0, 1, 0));
+        Assert.Multiple(() =>
+        {
+            Assert.That(front?.Surface.MaterialSurface, Is.EqualTo(WithDoor.SurfaceId));
+            Assert.That(back?.Surface.MaterialSurface, Is.EqualTo(WithDoor.SurfaceId));
+            Assert.That(front?.Surface, Is.Not.EqualTo(back?.Surface));
+            Assert.That(front?.Normal, Is.EqualTo(new ScenePoint(0, -1, 0)));
+            Assert.That(back?.Normal, Is.EqualTo(new ScenePoint(0, 1, 0)));
+            Assert.That(through?.Surface.MaterialSurface, Is.EqualTo(Room.WallIds[2]));
+        });
+    }
+
+    [TestCase(false)]
+    [TestCase(true)]
     public void RemovesOnlyBlockedContribution(bool vertical)
     {
         var surface = new CalculationSurface("Контрольная", vertical ? new(3.5, 4, 0.5) : new(3.5, 3.7, 0.8),

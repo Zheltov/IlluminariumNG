@@ -107,6 +107,7 @@ internal sealed partial class EditorWindow : Window
             var previous = _viewport.SelectedIndex == 0 ? _orbit : _plan;
             previous.StopInteraction();
             _showCeiling.IsVisible = _viewport.SelectedIndex == 1;
+            RefreshMapDetails();
         };
 
         var draw = new Button { Content = "Новый контур" };
@@ -197,6 +198,8 @@ internal sealed partial class EditorWindow : Window
             cancel.IsVisible = EditsGeometry || EditsLuminaires;
             _plan.StopInteraction();
             _orbit.StopInteraction();
+            if (!InspectsIlluminance)
+                SelectIlluminanceCell(null);
             CancelPlanTool();
             SelectInterior(null);
             Select(-1);
@@ -229,7 +232,7 @@ internal sealed partial class EditorWindow : Window
         footer.Children.Add(_selection);
         var layout = new Grid
         {
-            RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto"),
+            RowDefinitions = new RowDefinitions("Auto,Auto,*,Auto,Auto"),
             ColumnDefinitions = new ColumnDefinitions("312,*,Auto"),
             RowSpacing = 8,
             Margin = new Thickness(16, 6, 16, 12)
@@ -250,7 +253,10 @@ internal sealed partial class EditorWindow : Window
         Grid.SetColumn(calculationTools, 1);
         Grid.SetRow(_viewport, 2);
         Grid.SetColumn(_viewport, 1);
-        Grid.SetRow(footer, 3);
+        var mapDetails = BuildMapDetails();
+        Grid.SetRow(mapDetails, 3);
+        Grid.SetColumn(mapDetails, 1);
+        Grid.SetRow(footer, 4);
         Grid.SetRow(_placementPane, 1);
         Grid.SetRowSpan(_placementPane, 2);
         Grid.SetColumn(_placementPane, 2);
@@ -260,6 +266,7 @@ internal sealed partial class EditorWindow : Window
         layout.Children.Add(calculationTools);
         layout.Children.Add(_viewport);
         layout.Children.Add(_placementPane);
+        layout.Children.Add(mapDetails);
         layout.Children.Add(footer);
         Content = layout;
         AddHandler(KeyDownEvent, UndoKeyDown, RoutingStrategies.Tunnel);
@@ -407,8 +414,8 @@ internal sealed partial class EditorWindow : Window
             if (result is null || revision != _scene.Revision || cancellation.IsCancellationRequested)
                 return;
 
-            var average = Illuminance.Mean(result);
-            _resultStatus = double.IsNaN(average) ? "Внутри контура нет точек расчётной сетки." : $"Средняя: {average:F0} лк   ·   Шкала 0–350+ лк   ·   {CalculationName}";
+            IlluminanceMap.Show(_scene.ResultGrid, _scene.CalculationResult);
+            _resultStatus = IlluminanceMap.HasComponents ? CalculationName : "Внутри контура нет точек расчётной сетки.";
         }
         catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
         {
@@ -454,6 +461,8 @@ internal sealed partial class EditorWindow : Window
 
     private void Refresh()
     {
+        IlluminanceMap.Show(_scene.ResultGrid, _scene.CalculationResult);
+        RefreshMapDetails();
         _status.Text = _resultStatus;
         RefreshUndo();
         RefreshSurfaceFields();

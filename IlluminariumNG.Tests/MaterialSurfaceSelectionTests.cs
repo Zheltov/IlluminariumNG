@@ -179,12 +179,13 @@ public class MaterialSurfaceSelectionTests
                 window.UpdateLayout();
                 var orbit = ActiveView(window);
                 var surfaces = Find<ComboBox>(window, "MaterialSurfaces");
-                var floorPoint = orbit.Project(2.43, 3.18);
-                var obstaclePoint = orbit.Project(5.3, 4.5, 1.2);
                 var calculate = window.GetVisualDescendants().OfType<Button>().Single(button => Equals(button.Content, "Рассчитать"));
                 Click(calculate);
                 while (window.Result is null)
                     await Task.Delay(5, timeout.Token);
+                window.UpdateLayout();
+                var floorPoint = orbit.Project(2.43, 3.18);
+                var obstaclePoint = orbit.Project(5.3, 4.5, 1.2);
                 var floorBefore = Pixel(window, orbit, floorPoint);
                 var boxBefore = Pixel(window, orbit, obstaclePoint);
                 Assert.That(floorBefore, Is.EqualTo(new SKColor(0x30, 0x3F, 0x79)));
@@ -325,14 +326,14 @@ public class MaterialSurfaceSelectionTests
         window.MouseUp(position, MouseButton.Left);
     }
 
-    private static SKColor Pixel(Window window, SceneView view, Point point)
+    internal static SKColor Pixel(Window window, Control view, Point point)
     {
         using var frame = window.CaptureRenderedFrame()!;
         using var stream = new MemoryStream();
         frame.Save(stream, new PngBitmapEncoderOptions());
         stream.Position = 0;
         using var bitmap = SKBitmap.Decode(stream);
-        var position = InWindow(window, view, point) * window.RenderScaling;
+        var position = view.TranslatePoint(point, window)!.Value * window.RenderScaling;
         return bitmap.GetPixel((int)position.X, (int)position.Y);
     }
 
