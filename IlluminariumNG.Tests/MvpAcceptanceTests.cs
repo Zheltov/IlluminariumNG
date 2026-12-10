@@ -266,7 +266,7 @@ public class MvpAcceptanceTests
 
     private static void SetMode(Window window, int index)
     {
-        Find<TabControl>(window, "WorkMode").SelectedIndex = index;
+        Find<ListBox>(window, "WorkMode").SelectedIndex = index;
         window.UpdateLayout();
     }
 

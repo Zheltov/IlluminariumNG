@@ -179,9 +179,9 @@ public class IlluminanceMapEditorTests
             ClickAt(window, plan, plan.Project(1, 1));
             Assert.That(window.IlluminanceMap.SelectedCell, Is.Not.Null);
 
-            Find<TabControl>(window, "WorkMode").SelectedIndex = 0;
+            Find<ListBox>(window, "WorkMode").SelectedIndex = 0;
             Assert.That(window.IlluminanceMap.SelectedCell, Is.Null);
-            Find<TabControl>(window, "WorkMode").SelectedIndex = 2;
+            Find<ListBox>(window, "WorkMode").SelectedIndex = 2;
             Find<ComboBox>(window, "ReflectionQuality").SelectedIndex = 1;
             Assert.That(window.IlluminanceMap.Maximum, Is.Null);
             Assert.That(Find<StackPanel>(window, "IlluminanceLegend").IsEffectivelyVisible, Is.False);
@@ -266,7 +266,7 @@ public class IlluminanceMapEditorTests
             window.Show();
             try
             {
-                Find<TabControl>(window, "WorkMode").SelectedIndex = 2;
+                Find<ListBox>(window, "WorkMode").SelectedIndex = 2;
                 window.UpdateLayout();
                 await check(window, timeout.Token);
                 return true;

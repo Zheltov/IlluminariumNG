@@ -2,7 +2,6 @@ using System.Globalization;
 using System.Numerics;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
@@ -50,15 +49,10 @@ internal sealed partial class EditorWindow : Window
     private readonly IProjectFile _projectFile;
 
     private readonly TabControl _viewport;
-    private readonly TabControl _workMode = new()
-    {
-        Name = "WorkMode",
-        ItemsPanel = new FuncTemplate<Panel?>(() => new WrapPanel())
-    };
-    private readonly TabItem _materialTab;
+    private readonly EditorWorkModeViewModel _workMode = new();
 
-    internal bool EditsGeometry => _workMode.SelectedIndex == 0;
-    internal bool EditsLuminaires => _workMode.SelectedIndex == 1;
+    internal bool EditsGeometry => _workMode.ActiveMode == EditorWorkMode.Geometry;
+    internal bool EditsLuminaires => _workMode.ActiveMode == EditorWorkMode.Luminaires;
 
     public EditorWindow(IProjectFile projectFile, LuminaireCatalogViewModel catalog, IRayVisibilityFactory? visibilityFactory = null,
         MaterialCatalogViewModel? materialCatalog = null)
@@ -177,27 +171,31 @@ internal sealed partial class EditorWindow : Window
         };
         _snapGeometry.IsCheckedChanged += (_, _) => _plan.ClearSnapPreview();
 
-        _workMode.Items.Add(ToolTab("Геометрия",
-            Label("Контур помещения", 14, Brushes.White, FontWeight.SemiBold),
-            outlineToolbar, roomHeight,
-            Label("Элементы помещения", 14, Brushes.White, FontWeight.SemiBold),
-            InteriorToolbar()));
-        _workMode.Items.Add(ToolTab("Светильники",
-            Label("Расстановка", 14, Brushes.White, FontWeight.SemiBold),
-            new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { add, _remove } }));
-        _workMode.Items.Add(BuildCalculationTab());
-        _materialTab = BuildMaterialsTab();
-        _workMode.Items.Add(_materialTab);
-        _placementPane = BuildPlacementPane();
-        _workMode.SelectedIndex = 0;
-        _workMode.SelectionChanged += (_, args) =>
+        var modeTools = new Dictionary<EditorWorkMode, Control>
         {
-            if (args.Source != _workMode)
-                return;
+            [EditorWorkMode.Geometry] = ToolGroup(
+                Label("Контур помещения", 14, Brushes.White, FontWeight.SemiBold),
+                outlineToolbar, roomHeight,
+                Label("Элементы помещения", 14, Brushes.White, FontWeight.SemiBold),
+                InteriorToolbar()),
+            [EditorWorkMode.Luminaires] = ToolGroup(
+                Label("Расстановка", 14, Brushes.White, FontWeight.SemiBold),
+                new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { add, _remove } }),
+            [EditorWorkMode.Calculation] = BuildCalculationTools(),
+            [EditorWorkMode.Materials] = BuildMaterialTools()
+        };
+        _placementPane = BuildPlacementPane();
 
-            cancel.IsVisible = EditsGeometry || EditsLuminaires;
+        var modeSelector = BuildWorkModeSelector();
+        var modeScroll = new ScrollViewer { Name = "WorkModeTools", Content = modeTools[_workMode.ActiveMode] };
+        _workMode.ModeChanged += () =>
+        {
             _plan.StopInteraction();
             _orbit.StopInteraction();
+            ShowWorkMode(modeSelector);
+            modeScroll.Content = modeTools[_workMode.ActiveMode];
+            modeScroll.Offset = default;
+            cancel.IsVisible = EditsGeometry || EditsLuminaires;
             if (!InspectsIlluminance)
                 SelectIlluminanceCell(null);
             CancelPlanTool();
@@ -210,9 +208,11 @@ internal sealed partial class EditorWindow : Window
             _orbit.InvalidateVisual();
         };
 
-        var toolsLayout = new Grid { RowDefinitions = new RowDefinitions("*,Auto"), RowSpacing = 8 };
-        Grid.SetRow(commonTools, 1);
-        toolsLayout.Children.Add(_workMode);
+        var toolsLayout = new Grid { RowDefinitions = new RowDefinitions("Auto,*,Auto"), RowSpacing = 8 };
+        Grid.SetRow(modeScroll, 1);
+        Grid.SetRow(commonTools, 2);
+        toolsLayout.Children.Add(modeSelector);
+        toolsLayout.Children.Add(modeScroll);
         toolsLayout.Children.Add(commonTools);
         var toolsPane = new Border
         {
@@ -475,13 +475,13 @@ internal sealed partial class EditorWindow : Window
         _orbit.InvalidateVisual();
     }
 
-    private static TabItem ToolTab(string title, params Control[] controls)
+    private static StackPanel ToolGroup(params Control[] controls)
     {
         var tools = new StackPanel { Spacing = 10, Margin = new Thickness(0, 8, 8, 8) };
         foreach (var control in controls)
             tools.Children.Add(control);
 
-        return new TabItem { Header = title, Content = new ScrollViewer { Content = tools } };
+        return tools;
     }
 
     private static Border ViewPanel(string hint, SceneView view)

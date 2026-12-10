@@ -26,7 +26,7 @@ internal sealed partial class EditorWindow
     private double? _legendMaximum;
 
     internal IlluminanceMapViewModel IlluminanceMap { get; } = new();
-    internal bool InspectsIlluminance => _workMode.SelectedIndex == 2;
+    internal bool InspectsIlluminance => _workMode.ActiveMode == EditorWorkMode.Calculation;
 
     private Grid BuildMapDetails()
     {

@@ -46,8 +46,8 @@ public class ProjectMaterialEditorTests
 
                 static void OpenMaterials(Window owner)
                 {
-                    var tabs = Find<TabControl>(owner, "WorkMode");
-                    var tab = tabs.Items.OfType<TabItem>().Single(item => Equals(item.Header, "Материалы"));
+                    var tabs = Find<ListBox>(owner, "WorkMode");
+                    var tab = tabs.Items.OfType<ListBoxItem>().Single(item => Equals(item.Tag, EditorWorkMode.Materials));
                     var position = tab.TranslatePoint(new Point(tab.Bounds.Width, tab.Bounds.Height), tabs);
                     Assert.That(position.HasValue, Is.True);
                     Assert.That(position!.Value.X, Is.LessThanOrEqualTo(tabs.Bounds.Width + 0.5));

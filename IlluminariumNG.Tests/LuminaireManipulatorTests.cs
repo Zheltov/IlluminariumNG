@@ -36,7 +36,7 @@ public class LuminaireManipulatorTests
                 while (!((Control)window.Content!).IsEnabled)
                     await Task.Delay(5, timeout.Token);
 
-                var mode = window.GetVisualDescendants().OfType<TabControl>().Single(tab => tab.Name == "WorkMode");
+                var mode = window.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WorkMode");
                 mode.SelectedIndex = 1;
                 window.UpdateLayout();
                 var viewport = ((Grid)window.Content!).Children.OfType<TabControl>().Single();
@@ -189,7 +189,7 @@ public class LuminaireManipulatorTests
             try
             {
                 var layout = (Grid)window.Content!;
-                var mode = window.GetVisualDescendants().OfType<TabControl>().Single(tab => tab.Name == "WorkMode");
+                var mode = window.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WorkMode");
                 var viewport = layout.Children.OfType<TabControl>().Single();
                 var menu = layout.Children.OfType<Menu>().Single();
                 var catalogItem = menu.Items.Cast<MenuItem>().Single(item => Equals(item.Header, "Каталог…"));
@@ -266,12 +266,26 @@ public class LuminaireManipulatorTests
                 var initialCount = window.Lights.Count;
                 for (var index = 0; index < 2; index++)
                 {
+                    if (index == 1)
+                    {
+                        SceneViewportTests.ClickMode(window, mode, 0);
+                        Assert.That(window.Selected, Is.EqualTo(-1));
+                        Assert.That(window.Lights, Has.Count.EqualTo(initialCount + 1));
+                        Assert.That(window.GetVisualDescendants().Contains(add), Is.False);
+                        Assert.That(window.GetVisualDescendants().OfType<Button>()
+                            .Single(button => Equals(button.Content, "Новый контур")).IsEffectivelyVisible, Is.True);
+                        Assert.That(window.GetVisualDescendants().OfType<TextBox>()
+                            .Any(box => box.Name == "LuminaireRoll" && box.IsEffectivelyVisible), Is.False);
+                    }
+
                     viewport.SelectedIndex = 1;
-                    dialog = await OpenCatalog(add);
+                    dialog = await OpenCatalog(index == 0 ? add : catalogItem);
                     await InvokeCatalogCommand(dialog, "Разместить на плане");
                     Assert.That(viewport.SelectedIndex, Is.Zero);
+                    Assert.That(mode.SelectedIndex, Is.EqualTo(1));
                     Assert.That(window.Lights, Has.Count.EqualTo(initialCount + index));
                     window.UpdateLayout();
+                    Assert.That(add.IsEffectivelyVisible, Is.True);
                     var plan = viewport.GetVisualDescendants().OfType<SceneView>().Single();
                     var point = plan.TranslatePoint(plan.Marker(window.Lights[index]), window)!.Value;
                     window.MouseDown(point, MouseButton.Left);

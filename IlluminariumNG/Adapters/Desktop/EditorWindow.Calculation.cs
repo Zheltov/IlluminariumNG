@@ -31,7 +31,7 @@ internal sealed partial class EditorWindow
     private string CalculationName => _scene.SelectedSurface < 0
         ? WorkPlaneName : _scene.Surfaces[_scene.SelectedSurface].Name;
 
-    private TabItem BuildCalculationTab()
+    private StackPanel BuildCalculationTools()
     {
         _reflectionQuality.SelectionChanged += (_, _) =>
         {
@@ -82,7 +82,7 @@ internal sealed partial class EditorWindow
             SceneChanged();
         };
 
-        return ToolTab("Расчёт", Label("Качество отражений", 12, Muted), _reflectionQuality,
+        return ToolGroup(Label("Качество отражений", 12, Muted), _reflectionQuality,
             Label("Вклад света", 12, Muted), BuildMapComponentSelector(),
             Label("Поверхности проекта", 14, Muted), _surfaceList,
             Label("Название", 12, Muted), _surfaceName, _surfaceOrientation, fields,

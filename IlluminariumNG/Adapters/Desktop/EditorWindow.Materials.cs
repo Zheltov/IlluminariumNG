@@ -22,11 +22,11 @@ internal sealed partial class EditorWindow
     private readonly Button _assignMaterial = new() { Name = "AssignMaterial", Content = "Назначить", IsEnabled = false };
     private bool _refreshingMaterials;
 
-    internal bool EditsMaterials => _workMode.SelectedItem == _materialTab;
+    internal bool EditsMaterials => _workMode.ActiveMode == EditorWorkMode.Materials;
     internal bool ShowsMaterialCeiling => EditsMaterials && _viewport.SelectedIndex == 1 && _showCeiling.IsChecked == true;
     internal Guid? SelectedMaterialSurface => EditsMaterials ? _materials.SelectedSurface : null;
 
-    private TabItem BuildMaterialsTab()
+    private StackPanel BuildMaterialTools()
     {
         _pickMaterial.IsVisible = _materialCatalog is not null;
         _pickMaterial.Click += async (_, _) => await RunFileAction(PickCatalogMaterial);
@@ -54,7 +54,7 @@ internal sealed partial class EditorWindow
 
         _materialSurfaces.HorizontalAlignment = _materialAssignment.HorizontalAlignment = HorizontalAlignment.Stretch;
 
-        return ToolTab("Материалы", _showCeiling, Label("Поверхность", 14, Brushes.White, FontWeight.SemiBold),
+        return ToolGroup(_showCeiling, Label("Поверхность", 14, Brushes.White, FontWeight.SemiBold),
             _materialSurfaces, _materialAssignment, _pickMaterial, _assignMaterial);
     }
 

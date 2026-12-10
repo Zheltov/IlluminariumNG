@@ -1,4 +1,5 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -14,7 +15,18 @@ namespace IlluminariumNG.Tests;
 public class SceneViewportTests
 {
     private static readonly string[] ViewHeaders = ["Вид сверху", "3D"];
+    private static readonly string[] ModeNames = ["Геометрия", "Светильники", "Расчёт", "Материалы"];
     private static readonly string[] GeometryTools = ["Править вершины", "Проём", "Перегородка", "Препятствие"];
+
+    internal static void ClickMode(Window window, ListBox selector, int index)
+    {
+        var item = (ListBoxItem)selector.Items[index]!;
+        var point = item.TranslatePoint(new Point(item.Bounds.Width / 2, item.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        window.UpdateLayout();
+        Assert.That(selector.SelectedIndex, Is.EqualTo(index));
+    }
 
     [Test]
     public async Task SwitchingViewportKeepsSelectionCamerasAndDraft()
@@ -56,8 +68,48 @@ public class SceneViewportTests
                     Assert.That(viewport.SelectedIndex, Is.EqualTo(index));
                 }
 
-                var mode = window.GetVisualDescendants().OfType<TabControl>().Single(tab => tab.Name == "WorkMode");
-                Assert.That(((TabItem)mode.SelectedItem!).Header, Is.EqualTo("Геометрия"));
+                var mode = window.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WorkMode");
+                var command = window.GetPlatformSettings()!.HotkeyConfiguration.CommandModifiers;
+                var toggle = command.HasFlag(KeyModifiers.Meta) ? RawInputModifiers.Meta : RawInputModifiers.Control;
+                Assert.That(AutomationProperties.GetName((ListBoxItem)mode.SelectedItem!), Is.EqualTo("Геометрия"));
+                Assert.That(mode.Items.OfType<ListBoxItem>().Select(AutomationProperties.GetName),
+                    Is.EqualTo(ModeNames));
+
+                void Press(Key key, PhysicalKey physicalKey, RawInputModifiers modifiers = RawInputModifiers.None)
+                {
+                    window.KeyPress(key, modifiers, physicalKey, null);
+                    window.KeyRelease(key, modifiers, physicalKey, null);
+                    window.UpdateLayout();
+                }
+
+                var firstTool = window.GetVisualDescendants().OfType<Button>()
+                    .Single(button => Equals(button.Content, "Новый контур"));
+                Assert.That(firstTool.Focus(), Is.True);
+                Press(Key.Tab, PhysicalKey.Tab, RawInputModifiers.Shift);
+                Assert.That(mode.IsKeyboardFocusWithin, Is.True);
+                Press(Key.Tab, PhysicalKey.Tab, RawInputModifiers.Shift);
+                Assert.That(mode.IsKeyboardFocusWithin, Is.False);
+                Press(Key.Tab, PhysicalKey.Tab);
+                Assert.That(mode.IsKeyboardFocusWithin, Is.True);
+                Press(Key.Up, PhysicalKey.ArrowUp);
+                Assert.That(mode.SelectedIndex, Is.Zero);
+                Press(Key.Down, PhysicalKey.ArrowDown);
+                Assert.That(mode.SelectedIndex, Is.EqualTo(1));
+                Assert.That(mode.IsKeyboardFocusWithin, Is.True);
+                Press(Key.Tab, PhysicalKey.Tab);
+                Assert.That(window.FocusManager?.GetFocusedElement(), Is.SameAs(window.GetVisualDescendants()
+                    .OfType<Button>().Single(button => Equals(button.Content, "Добавить…"))));
+                Press(Key.Tab, PhysicalKey.Tab, RawInputModifiers.Shift);
+                Assert.That(mode.IsKeyboardFocusWithin, Is.True);
+                Press(Key.Down, PhysicalKey.ArrowDown);
+                Press(Key.Down, PhysicalKey.ArrowDown);
+                Press(Key.Down, PhysicalKey.ArrowDown);
+                Assert.That(mode.SelectedIndex, Is.EqualTo(3));
+                Assert.That(mode.IsKeyboardFocusWithin, Is.True);
+                Press(Key.Up, PhysicalKey.ArrowUp);
+                Assert.That(mode.SelectedIndex, Is.EqualTo(2));
+                mode.SelectedIndex = 0;
+                window.UpdateLayout();
 
                 Button? FindTool(string label)
                 {
@@ -73,7 +125,7 @@ public class SceneViewportTests
                 var toolsPane = layout.Children.OfType<Border>().Single(border => border.Name == "ToolsPane");
                 Assert.That(toolsPane.Bounds.Right, Is.LessThan(viewport.Bounds.Left));
                 Assert.That(toolsPane.Bounds.Bottom, Is.EqualTo(viewport.Bounds.Bottom).Within(1));
-                Assert.That(((TabItem)mode.SelectedItem!).Content, Is.TypeOf<ScrollViewer>());
+                Assert.That(toolsPane.GetVisualDescendants().OfType<ScrollViewer>().Any(scroll => scroll.Name == "WorkModeTools"), Is.True);
 
                 void RunTool(string label)
                 {
@@ -92,10 +144,10 @@ public class SceneViewportTests
                 window.MouseUp(dragEnd, MouseButton.Left);
                 Assert.That(window.Selected, Is.EqualTo(-1));
                 Assert.That(window.Lights[0], Is.SameAs(light));
-                var lightsTab = (TabItem)mode.Items[1]!;
+                var lightsTab = (ListBoxItem)mode.Items[1]!;
                 Click(lightsTab.TranslatePoint(new Point(lightsTab.Bounds.Width / 2, lightsTab.Bounds.Height / 2), window)!.Value);
                 window.UpdateLayout();
-                Assert.That(((TabItem)mode.SelectedItem!).Header, Is.EqualTo("Светильники"));
+                Assert.That(AutomationProperties.GetName((ListBoxItem)mode.SelectedItem!), Is.EqualTo("Светильники"));
                 Assert.That(FindTool("Новый контур"), Is.Null);
                 Assert.That(Tool("Добавить…").IsEffectivelyVisible, Is.True);
                 Assert.That(Tool("Рассчитать").IsEffectivelyVisible, Is.True);
@@ -103,6 +155,7 @@ public class SceneViewportTests
                 var fullWidth = plan.Bounds.Width;
                 Assert.That(pane.IsVisible, Is.False);
                 var marker = plan.TranslatePoint(plan.Marker(light), window)!.Value;
+                var originalPosition = light.Position;
                 var destination = marker + new Vector(45, 0);
                 window.MouseDown(marker, MouseButton.Left);
                 window.UpdateLayout();
@@ -120,6 +173,35 @@ public class SceneViewportTests
                 Assert.That(plan.Bounds.Width, Is.LessThan(fullWidth));
                 light = window.Lights[0];
                 Assert.That(window.Selected, Is.Zero);
+                ClickMode(window, mode, 1);
+                var lightMode = (ListBoxItem)mode.SelectedItem!;
+                var lightModePoint = lightMode.TranslatePoint(new Point(20, lightMode.Bounds.Height / 2), window)!.Value;
+                window.MouseDown(lightModePoint, MouseButton.Left, toggle);
+                window.MouseUp(lightModePoint, MouseButton.Left, toggle);
+                Assert.That(mode.SelectedItems, Has.Count.EqualTo(1));
+                Assert.That(mode.SelectedItem, Is.SameAs(lightMode));
+                Assert.That(window.Selected, Is.Zero);
+                Assert.That(pane.IsVisible, Is.True);
+
+                marker = plan.TranslatePoint(plan.Marker(light), window)!.Value;
+                window.MouseDown(marker, MouseButton.Left);
+                window.MouseMove(marker + new Vector(35, 0), RawInputModifiers.LeftMouseButton);
+                var positionBeforeModeChange = window.Lights[0].Position;
+                Assert.That(positionBeforeModeChange, Is.Not.EqualTo(light.Position));
+                mode.SelectedIndex = 0;
+                window.MouseUp(marker + new Vector(65, 0), MouseButton.Left);
+                Assert.That(window.Selected, Is.EqualTo(-1));
+                Assert.That(window.Lights[0].Position, Is.EqualTo(positionBeforeModeChange));
+                var editMenu = (MenuItem)layout.Children.OfType<Menu>().Single().Items[1]!;
+                var undoMove = editMenu.Items.OfType<MenuItem>().Single();
+                undoMove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.That(window.Lights[0].Position, Is.EqualTo(light.Position));
+                undoMove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.That(window.Lights[0].Position, Is.EqualTo(originalPosition));
+                Assert.That(undoMove.IsEnabled, Is.False);
+                light = window.Lights[0];
+                ClickMode(window, mode, 1);
+                Click(plan.TranslatePoint(plan.Marker(light), window)!.Value);
                 var unzoomed = plan.Marker(light);
                 window.MouseWheel(plan.TranslatePoint(unzoomed, window)!.Value, new Vector(0, 1), RawInputModifiers.None);
                 var zoomed = plan.Marker(light);
@@ -187,6 +269,18 @@ public class SceneViewportTests
                 Assert.That(ActiveView(), Is.SameAs(plan));
                 var center = plan.TranslatePoint(new Point(plan.Bounds.Width / 2, plan.Bounds.Height / 2), window)!.Value;
                 Click(center + new Vector(-95, -65));
+                var activeMode = (ListBoxItem)mode.SelectedItem!;
+                var activePoint = activeMode.TranslatePoint(new Point(20, activeMode.Bounds.Height / 2), window)!.Value;
+                var projectedCorner = plan.Project(window.Room.MinX, window.Room.MinY);
+                Click(activePoint);
+                window.MouseDown(activePoint, MouseButton.Left, toggle);
+                window.MouseUp(activePoint, MouseButton.Left, toggle);
+                Assert.That(mode.SelectedItems, Has.Count.EqualTo(1));
+                Assert.That(mode.SelectedItem, Is.SameAs(activeMode));
+                Assert.That(plan.HasDraft, Is.True);
+                Assert.That(ActiveView(), Is.SameAs(plan));
+                Assert.That(plan.Project(window.Room.MinX, window.Room.MinY), Is.EqualTo(projectedCorner));
+                Assert.That(undo.IsEnabled, Is.True);
                 Click(center + new Vector(95, -65));
                 SelectTab(1);
                 SelectTab(0);

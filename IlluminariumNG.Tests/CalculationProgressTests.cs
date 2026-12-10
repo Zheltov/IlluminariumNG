@@ -76,7 +76,7 @@ public class CalculationProgressTests
                 IlluminanceCell? selected = null;
                 if (!editScene)
                 {
-                    window.GetVisualDescendants().OfType<TabControl>().Single(tab => tab.Name == "WorkMode").SelectedIndex = 2;
+                    window.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WorkMode").SelectedIndex = 2;
                     window.UpdateLayout();
                     window.GetVisualDescendants().OfType<ComboBox>().Single(box => box.Name == "IlluminanceComponent").SelectedIndex = 1;
                     var plan = MaterialSurfaceSelectionTests.ActiveView(window);
@@ -146,17 +146,81 @@ public class CalculationProgressTests
         public void Report(int value) => report(value);
     }
 
+    [Test]
+    public async Task SwitchingWorkModesKeepsTheRunningCalculationAndPreviousMap()
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessEditorApp));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await session.Dispatch(async () =>
+        {
+            var factory = new PausingFactory();
+            var resume = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var window = new EditorWindow(new JsonProjectFile(), new(new LuminaireManipulatorTests.EmptyCatalog()), factory);
+            window.Show();
+            try
+            {
+                var button = window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Content, "Рассчитать"));
+                var bar = window.GetVisualDescendants().OfType<ProgressBar>().Single(b => b.Name == "CalculationProgress");
+                var selector = window.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WorkMode");
+                SceneViewportTests.ClickMode(window, selector, 2);
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                while (window.Result is null)
+                    await Task.Delay(5, timeout.Token);
+                var previous = window.Result;
+                var component = window.GetVisualDescendants().OfType<ComboBox>().Single(box => box.Name == "IlluminanceComponent");
+                component.SelectedIndex = 1;
+
+                factory.Resume = resume;
+                factory.Pause = Phase.Preparing;
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await factory.PreparationPaused.Task.WaitAsync(timeout.Token);
+                SceneViewportTests.ClickMode(window, selector, 0);
+                Assert.That(bar.IsVisible, Is.True);
+                Assert.That(button.Content, Is.EqualTo("Отменить расчёт"));
+                Assert.That(button.IsEnabled, Is.True);
+                SceneViewportTests.ClickMode(window, selector, 2);
+                Assert.That(window.Result, Is.SameAs(previous));
+                Assert.That(component.SelectedIndex, Is.EqualTo(1));
+
+                resume.TrySetResult();
+                while (ReferenceEquals(window.Result, previous) || bar.IsVisible)
+                    await Task.Delay(5, timeout.Token);
+                Assert.That(window.Result, Is.Not.Null);
+                Assert.That(component.SelectedIndex, Is.Zero);
+                return true;
+            }
+            finally
+            {
+                resume.TrySetResult();
+                window.Hide();
+            }
+        }, timeout.Token);
+    }
+
     private enum Phase { None, Preparing, Calculating }
 
     private sealed class PausingFactory : IRayVisibilityFactory
     {
         public Phase Pause { get; set; }
+        public TaskCompletionSource? Resume { get; set; }
+        public TaskCompletionSource PreparationPaused { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public IRayVisibility Create(Room room, IReadOnlyList<InteriorElement> elements,
             CancellationToken cancellation = default)
         {
             if (Pause == Phase.Preparing)
-                WaitForCancellation(cancellation);
+            {
+                if (Resume is { } resume)
+                {
+                    PreparationPaused.TrySetResult();
+                    resume.Task.Wait(cancellation);
+                }
+                else
+                {
+                    WaitForCancellation(cancellation);
+                }
+            }
+
             return new PausingVisibility(Pause == Phase.Calculating, cancellation);
         }
     }

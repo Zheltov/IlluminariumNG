@@ -303,12 +303,12 @@ public class MaterialSurfaceSelectionTests
     private static T Find<T>(Window window, string name) where T : Control =>
         window.GetVisualDescendants().OfType<T>().Single(control => control.Name == name);
 
-    private static TabControl Mode(Window window) => Find<TabControl>(window, "WorkMode");
+    private static ListBox Mode(Window window) => Find<ListBox>(window, "WorkMode");
 
     private static void OpenMaterials(Window window)
     {
         var mode = Mode(window);
-        mode.SelectedItem = mode.Items.OfType<TabItem>().Single(tab => Equals(tab.Header, "Материалы"));
+        mode.SelectedItem = mode.Items.OfType<ListBoxItem>().Single(item => Equals(item.Tag, EditorWorkMode.Materials));
         window.UpdateLayout();
     }
 

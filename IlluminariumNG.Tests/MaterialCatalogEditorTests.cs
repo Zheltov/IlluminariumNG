@@ -37,7 +37,7 @@ public class MaterialCatalogEditorTests
             {
                 var original = new CatalogMaterial("Синяя краска", new(0.1, 0.25, 0.8));
                 source.Show();
-                var sourceMode = Find<TabControl>(source, "WorkMode");
+                var sourceMode = Find<ListBox>(source, "WorkMode");
                 var initialTab = sourceMode.SelectedItem;
                 OpenCatalogManager(source);
                 await WaitUntil(() => source.OwnedWindows.OfType<MaterialCatalogWindow>().Any(), timeout.Token);
@@ -232,8 +232,8 @@ public class MaterialCatalogEditorTests
     private static void OpenMaterials(EditorWindow window)
     {
         window.Show();
-        var mode = Find<TabControl>(window, "WorkMode");
-        mode.SelectedItem = mode.Items.OfType<TabItem>().Single(tab => Equals(tab.Header, "Материалы"));
+        var mode = Find<ListBox>(window, "WorkMode");
+        mode.SelectedItem = mode.Items.OfType<ListBoxItem>().Single(item => Equals(item.Tag, EditorWorkMode.Materials));
         window.UpdateLayout();
     }
 
