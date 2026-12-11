@@ -8,6 +8,77 @@ namespace IlluminariumNG.Tests;
 public class MaterialCatalogTests
 {
     [Test]
+    public async Task OverlappingLoadsAndSavePublishLatestSnapshot()
+    {
+        using var store = new DelayedStore();
+        var catalog = new MaterialCatalogViewModel(store);
+        var first = catalog.Load();
+        Assert.That(store.Started.Wait(TimeSpan.FromSeconds(5)), Is.True);
+        var sample = new CatalogMaterial("Новая", new(0.1, 0.2, 0.3));
+        var save = catalog.Save(sample);
+        var second = catalog.Load();
+        store.Resume.Set();
+        await Task.WhenAll(first, save, second);
+        Assert.That(catalog.Matches("НОВ"), Is.EqualTo(new[] { sample }));
+        Assert.That(store.MaxConcurrent, Is.EqualTo(1));
+    }
+
+    private sealed class DelayedStore : IMaterialCatalogStore, IDisposable
+    {
+        private readonly List<CatalogMaterial> _entries = [];
+        private int _active;
+        private int _loads;
+        public int MaxConcurrent { get; private set; }
+        public ManualResetEventSlim Started { get; } = new();
+        public ManualResetEventSlim Resume { get; } = new();
+
+        public IReadOnlyList<CatalogMaterial> Load()
+        {
+            Enter();
+            try
+            {
+                if (Interlocked.Increment(ref _loads) == 1)
+                {
+                    Started.Set();
+                    if (!Resume.Wait(TimeSpan.FromSeconds(5)))
+                        throw new TimeoutException();
+                }
+
+                return [.. _entries];
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _active);
+            }
+        }
+
+        public bool Add(CatalogMaterial material)
+        {
+            Enter();
+            try
+            {
+                _entries.Add(material);
+                return true;
+            }
+            finally
+            {
+                Interlocked.Decrement(ref _active);
+            }
+        }
+
+        private void Enter()
+        {
+            var active = Interlocked.Increment(ref _active);
+            MaxConcurrent = Math.Max(MaxConcurrent, active);
+        }
+
+        public void Dispose()
+        {
+            Started.Dispose();
+            Resume.Dispose();
+        }
+    }
+    [Test]
     public async Task PersistsExactEntriesAndSearchesCyrillicWithoutCase()
     {
         var directory = Directory.CreateTempSubdirectory();

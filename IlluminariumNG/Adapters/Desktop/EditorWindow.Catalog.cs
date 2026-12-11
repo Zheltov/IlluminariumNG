@@ -39,7 +39,7 @@ internal sealed partial class EditorWindow
             return;
 
         _workMode.Select(EditorWorkMode.Luminaires);
-        _viewport.SelectedIndex = 0;
+        ShowPlanForInput();
         _plan.BeginLightPlacement(model);
         _status.Text = $"Укажите точку на плане для модели «{model.Name}».";
     }

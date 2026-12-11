@@ -83,12 +83,12 @@ internal sealed partial class EditorWindow : Window
                 new TabItem
                 {
                     Header = "Вид сверху",
-                    Content = ViewPanel("Выберите объект или инструмент активного режима", _plan)
+                    Content = _plan
                 },
                 new TabItem
                 {
                     Header = "3D",
-                    Content = ViewPanel("Перетащите сцену для вращения камеры. В режиме «Светильники» доступны ручки высоты и ориентации.", _orbit)
+                    Content = _orbit
                 }
             },
             SelectedIndex = 0
@@ -99,22 +99,23 @@ internal sealed partial class EditorWindow : Window
                 return;
 
             var previous = _viewport.SelectedIndex == 0 ? _orbit : _plan;
+            CancelMaterialDrag();
             previous.StopInteraction();
-            _showCeiling.IsVisible = _viewport.SelectedIndex == 1;
+            SetCameraTool(ActiveCameraTool);
             RefreshMapDetails();
         };
 
         var draw = new Button { Content = "Новый контур" };
         draw.Click += (_, _) =>
         {
-            _viewport.SelectedIndex = 0;
+            ShowPlanForInput();
             _plan.BeginOutline(true);
             _status.Text = "Поставьте вершины на плане. Нажмите первую вершину или «Замкнуть».";
         };
         var edit = new Button { Content = "Править вершины" };
         edit.Click += (_, _) =>
         {
-            _viewport.SelectedIndex = 0;
+            ShowPlanForInput();
             _plan.BeginOutline(false);
             _status.Text = "Перетащите вершину. Двойной щелчок по стене добавляет вершину, правый щелчок по вершине удаляет её.";
         };
@@ -190,6 +191,7 @@ internal sealed partial class EditorWindow : Window
         var modeScroll = new ScrollViewer { Name = "WorkModeTools", Content = modeTools[_workMode.ActiveMode] };
         _workMode.ModeChanged += () =>
         {
+            CancelMaterialDrag();
             _plan.StopInteraction();
             _orbit.StopInteraction();
             ShowWorkMode(modeSelector);
@@ -202,9 +204,16 @@ internal sealed partial class EditorWindow : Window
             SelectInterior(null);
             Select(-1);
             if (EditsMaterials)
+            {
                 RefreshMaterials();
+                _ = LoadMaterialSamples();
+            }
             else
+            {
+                _materialLoadGeneration++;
                 SelectMaterialSurface(null);
+            }
+
             _orbit.InvalidateVisual();
         };
 
@@ -251,8 +260,9 @@ internal sealed partial class EditorWindow : Window
         };
         Grid.SetRow(calculationTools, 1);
         Grid.SetColumn(calculationTools, 1);
-        Grid.SetRow(_viewport, 2);
-        Grid.SetColumn(_viewport, 1);
+        var scenePanel = BuildScenePanel();
+        Grid.SetRow(scenePanel, 2);
+        Grid.SetColumn(scenePanel, 1);
         var mapDetails = BuildMapDetails();
         Grid.SetRow(mapDetails, 3);
         Grid.SetColumn(mapDetails, 1);
@@ -264,7 +274,7 @@ internal sealed partial class EditorWindow : Window
         Grid.SetColumnSpan(footer, 3);
         layout.Children.Add(toolsPane);
         layout.Children.Add(calculationTools);
-        layout.Children.Add(_viewport);
+        layout.Children.Add(scenePanel);
         layout.Children.Add(_placementPane);
         layout.Children.Add(mapDetails);
         layout.Children.Add(footer);
@@ -482,26 +492,6 @@ internal sealed partial class EditorWindow : Window
             tools.Children.Add(control);
 
         return tools;
-    }
-
-    private static Border ViewPanel(string hint, SceneView view)
-    {
-        var heading = Label(hint, 12, Muted);
-        heading.Margin = new Thickness(14, 8);
-        heading.TextWrapping = TextWrapping.Wrap;
-        var layout = new Grid { RowDefinitions = new RowDefinitions("Auto,*") };
-        Grid.SetRow(view, 1);
-        layout.Children.Add(heading);
-        layout.Children.Add(view);
-        return new Border
-        {
-            Background = Brush.Parse("#162230"),
-            BorderBrush = Brush.Parse("#2A3B4B"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(8),
-            ClipToBounds = true,
-            Child = layout
-        };
     }
 
     private static TextBlock Label(string title, double size, IBrush color, FontWeight weight = FontWeight.Normal) =>

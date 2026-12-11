@@ -16,6 +16,45 @@ namespace IlluminariumNG.Tests;
 
 public class MaterialSurfaceSelectionTests
 {
+    private static readonly string[] CameraNavigationTools = ["Орбита", "Панорама"];
+
+    [Test]
+    public async Task WallsAndCeilingJointsRemainVisibleAndSelectableFromBelow()
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessEditorApp));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await session.Dispatch(() =>
+        {
+            var room = new Room(8, 6);
+            var window = NewEditor();
+            window.ShowProject(new(room, []));
+            window.Show();
+            try
+            {
+                OpenMaterials(window);
+                Viewport(window).SelectedIndex = 1;
+                window.UpdateLayout();
+                var view = ActiveView(window);
+                OrbitVertically(window, view, -150);
+                var wall = view.Project(4, 0, 1.4);
+                var ceiling = view.Project(4, 3, room.Height);
+                Assert.That(view.MaterialSurfaceAt(wall), Is.EqualTo(room.WallIds[0]));
+                Assert.That(view.MaterialSurfaceAt(ceiling), Is.EqualTo(PhysicalSurfaces.Ceiling));
+                Assert.That(Pixel(window, view, wall), Is.Not.EqualTo(Pixel(window, view, ceiling)));
+                var joint = view.Project(4, 0, room.Height);
+                Assert.That(Pixel(window, view, joint), Is.Not.EqualTo(Pixel(window, view, wall)));
+                Assert.That(Pixel(window, view, joint), Is.Not.EqualTo(Pixel(window, view, ceiling)));
+                ClickAt(window, view, wall);
+                Assert.That(window.SelectedMaterialSurface, Is.EqualTo(room.WallIds[0]));
+            }
+            finally
+            {
+                window.Hide();
+            }
+
+            return true;
+        }, timeout.Token);
+    }
     [Test]
     public async Task SelectionAndCeilingFollowTheViewModeAndProject()
     {
@@ -34,12 +73,11 @@ public class MaterialSurfaceSelectionTests
                 var mode = Mode(window);
                 OpenMaterials(window);
                 var viewport = Viewport(window);
-                var checkbox = Find<CheckBox>(window, "ShowMaterialCeiling");
                 var surfaces = Find<ComboBox>(window, "MaterialSurfaces");
                 var materials = Find<ComboBox>(window, "MaterialAssignment");
                 var assign = Find<Button>(window, "AssignMaterial");
                 var undo = Undo(window);
-                Assert.That(checkbox.IsEffectivelyVisible, Is.False);
+                Assert.That(window.GetVisualDescendants().OfType<CheckBox>().Any(item => item.Name == "ShowMaterialCeiling"), Is.False);
                 Assert.That(materials.IsEnabled, Is.False);
 
                 Select(surfaces, "Потолок · Без материала");
@@ -47,9 +85,6 @@ public class MaterialSurfaceSelectionTests
                 viewport.SelectedIndex = 1;
                 window.UpdateLayout();
                 Assert.That(surfaces.SelectedItem?.ToString(), Is.EqualTo("Потолок · Без материала"));
-                Assert.That(checkbox.IsEffectivelyVisible, Is.True);
-                Assert.That(checkbox.IsChecked, Is.False);
-                Assert.That(window.ShowsMaterialCeiling, Is.False);
 
                 window.SelectMaterialSurface(scene.Room.WallIds[0]);
                 Assert.That(surfaces.SelectedItem?.ToString(), Is.EqualTo("Стена 1 · Без материала"));
@@ -58,16 +93,12 @@ public class MaterialSurfaceSelectionTests
                 Assert.That(materials.IsEnabled, Is.False);
                 Assert.That(assign.IsEnabled, Is.False);
 
-                checkbox.IsChecked = true;
-                Assert.That(window.ShowsMaterialCeiling, Is.True);
                 Assert.That(undo.IsEnabled, Is.False);
                 Assert.That(window.Title, Does.Not.EndWith("*"));
                 window.SelectMaterialSurface(PhysicalSurfaces.Ceiling);
                 Select(materials, "Белая матовая");
                 Click(assign);
                 Assert.That(window.Title, Does.EndWith("*"));
-                checkbox.IsChecked = false;
-                Assert.That(window.ShowsMaterialCeiling, Is.False);
                 Assert.That(surfaces.SelectedItem?.ToString(), Is.EqualTo("Потолок · Белая матовая"));
                 Assert.That(materials.IsEnabled, Is.True);
                 Assert.That(window.Title, Does.EndWith("*"));
@@ -76,21 +107,15 @@ public class MaterialSurfaceSelectionTests
                 Assert.That(surfaces.SelectedItem?.ToString(), Is.EqualTo("Потолок · Без материала"));
                 Assert.That(undo.IsEnabled, Is.False);
 
-                checkbox.IsChecked = true;
                 viewport.SelectedIndex = 0;
-                Assert.That(window.ShowsMaterialCeiling, Is.False);
                 Assert.That(surfaces.SelectedItem?.ToString(), Is.EqualTo("Потолок · Без материала"));
                 viewport.SelectedIndex = 1;
-                Assert.That(window.ShowsMaterialCeiling, Is.True);
                 mode.SelectedIndex = 0;
-                Assert.That(window.ShowsMaterialCeiling, Is.False);
                 OpenMaterials(window);
-                Assert.That(window.ShowsMaterialCeiling, Is.True);
                 Assert.That(surfaces.SelectedItem, Is.Null);
 
                 window.SelectMaterialSurface(PhysicalSurfaces.Ceiling);
                 window.ShowProject(project);
-                Assert.That(checkbox.IsChecked, Is.False);
                 Assert.That(surfaces.SelectedItem, Is.Null);
             }
             finally
@@ -135,6 +160,32 @@ public class MaterialSurfaceSelectionTests
                     Assert.That(orbit.MaterialSurfaceAt(orbit.Project(5.3, 5.3, 0.6)), Is.EqualTo(box.SurfaceId));
                 });
 
+                var center = InWindow(window, orbit, new Point(35, 45));
+                foreach (var verticalDrag in new[] { 150, -300 })
+                {
+                    SceneViewportTests.ChooseCameraTool(window, "Орбита");
+                    var end = center + new Vector(0, verticalDrag);
+                    window.MouseDown(center, MouseButton.Left);
+                    window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+                    window.MouseUp(end, MouseButton.Left);
+                    SceneViewportTests.ChooseCameraTool(window, "Выбор");
+                    ClickAt(window, orbit, orbit.Project(5.3, 4.5, box.Height));
+                    Assert.That(window.SelectedMaterialSurface, Is.EqualTo(box.SurfaceId));
+                    ClickAt(window, orbit, orbit.Project(1.5, 0, 1.4));
+                    Assert.That(window.SelectedMaterialSurface, Is.Not.EqualTo(room.WallIds[0]));
+                }
+
+                Assert.That(orbit.Project(0, 1).Y, Is.LessThan(orbit.Project(0, 0).Y));
+                ClickAt(window, orbit, orbit.Project(4, 3, room.Height));
+                Assert.That(window.SelectedMaterialSurface, Is.EqualTo(PhysicalSurfaces.Ceiling));
+
+                SceneViewportTests.ChooseCameraTool(window, "Орбита");
+                var restore = center + new Vector(0, (Math.Atan2(0.52, 0.8) + 4 * Math.PI / 9) / 0.013);
+                window.MouseDown(center, MouseButton.Left);
+                window.MouseMove(restore, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(restore, MouseButton.Left);
+                SceneViewportTests.ChooseCameraTool(window, "Выбор");
+
                 window.ShowProject(new(room, []) { Elements = [partition] });
                 Assert.That(orbit.MaterialSurfaceAt(orbit.Project(5.3, 4.5, 1.2)), Is.EqualTo(PhysicalSurfaces.Floor));
 
@@ -143,13 +194,12 @@ public class MaterialSurfaceSelectionTests
                 var ceiling = orbit.Project(2, 2, room.Height);
                 var notch = orbit.Project(6, 4.5, room.Height);
                 var withoutCeiling = orbit.MaterialSurfaceAt(ceiling);
-                var behindNotch = orbit.MaterialSurfaceAt(notch);
-                var checkbox = Find<CheckBox>(window, "ShowMaterialCeiling");
-                checkbox.IsChecked = true;
+                Assert.That(withoutCeiling, Is.Not.EqualTo(PhysicalSurfaces.Ceiling));
+                OrbitVertically(window, orbit, -150);
+                ceiling = orbit.Project(2, 2, room.Height);
+                notch = orbit.Project(6, 4.5, room.Height);
                 Assert.That(orbit.MaterialSurfaceAt(ceiling), Is.EqualTo(PhysicalSurfaces.Ceiling));
-                Assert.That(orbit.MaterialSurfaceAt(notch), Is.EqualTo(behindNotch));
-                checkbox.IsChecked = false;
-                Assert.That(orbit.MaterialSurfaceAt(ceiling), Is.EqualTo(withoutCeiling));
+                Assert.That(orbit.MaterialSurfaceAt(notch), Is.Not.EqualTo(PhysicalSurfaces.Ceiling));
             }
             finally
             {
@@ -198,6 +248,7 @@ public class MaterialSurfaceSelectionTests
                 var before = Pixel(window, orbit, hiddenWall);
                 Select(surfaces, "Стена 3 · Без материала");
                 Assert.That(Pixel(window, orbit, hiddenWall), Is.EqualTo(before));
+                SceneViewportTests.ChooseCameraTool(window, "Орбита");
                 var start = InWindow(window, orbit, new Point(25, 25));
                 var end = start + new Vector(Math.PI / 0.013, 0);
                 window.MouseDown(start, MouseButton.Left);
@@ -248,12 +299,23 @@ public class MaterialSurfaceSelectionTests
 
                 window.MouseDown(wall, MouseButton.Left);
                 window.MouseMove(wall + new Vector(30, 0), RawInputModifiers.LeftMouseButton);
-                Assert.That(Point.Distance(orbit.Project(1, 2), cameraReference), Is.GreaterThan(5));
-                window.MouseMove(wall, RawInputModifiers.LeftMouseButton);
-                window.MouseUp(wall, MouseButton.Left);
-                Assert.That(Point.Distance(orbit.Project(1, 2), cameraReference), Is.LessThan(0.5));
+                window.MouseUp(wall + new Vector(30, 0), MouseButton.Left);
+                Assert.That(orbit.Project(1, 2), Is.EqualTo(cameraReference));
                 Assert.That(window.SelectedMaterialSurface, Is.EqualTo(PhysicalSurfaces.Floor));
 
+                foreach (var tool in CameraNavigationTools)
+                {
+                    SceneViewportTests.ChooseCameraTool(window, tool);
+                    window.MouseDown(wall, MouseButton.Left);
+                    window.MouseMove(wall + new Vector(30, 0), RawInputModifiers.LeftMouseButton);
+                    Assert.That(Point.Distance(orbit.Project(1, 2), cameraReference), Is.GreaterThan(5));
+                    window.MouseMove(wall, RawInputModifiers.LeftMouseButton);
+                    window.MouseUp(wall, MouseButton.Left);
+                    Assert.That(Point.Distance(orbit.Project(1, 2), cameraReference), Is.LessThan(0.5));
+                    Assert.That(window.SelectedMaterialSurface, Is.EqualTo(PhysicalSurfaces.Floor));
+                }
+
+                SceneViewportTests.ChooseCameraTool(window, "Выбор");
                 window.MouseDown(wall, MouseButton.Left);
                 viewport.SelectedIndex = 0;
                 window.UpdateLayout();
@@ -313,11 +375,22 @@ public class MaterialSurfaceSelectionTests
     }
 
     internal static TabControl Viewport(Window window) =>
-        ((Grid)window.Content!).Children.OfType<TabControl>().Single();
+        ((Grid)window.Content!).GetVisualDescendants().OfType<TabControl>().Single();
 
     internal static SceneView ActiveView(Window window) => Viewport(window).GetVisualDescendants().OfType<SceneView>().Single();
 
     private static Point InWindow(Window window, SceneView view, Point point) => view.TranslatePoint(point, window)!.Value;
+
+    internal static void OrbitVertically(Window window, SceneView view, double pixels)
+    {
+        SceneViewportTests.ChooseCameraTool(window, "Орбита");
+        var start = InWindow(window, view, new Point(25, 25));
+        var end = start + new Vector(0, pixels);
+        window.MouseDown(start, MouseButton.Left);
+        window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+        window.MouseUp(end, MouseButton.Left);
+        SceneViewportTests.ChooseCameraTool(window, "Выбор");
+    }
 
     internal static void ClickAt(Window window, SceneView view, Point point)
     {

@@ -101,6 +101,18 @@ public class IlluminanceMapEditorTests
             Assert.That(window.IlluminanceMap.SelectedCell, Is.Null);
             ClickAt(window, orbit, orbit.Project(0.8, 2, 0.8));
             Assert.That(reading.Text, Is.EqualTo(expectedReading));
+            var cellAbove = window.IlluminanceMap.SelectedCell;
+            var legend = Find<StackPanel>(window, "IlluminanceLegend");
+            SceneViewportTests.ChooseCameraTool(window, "Орбита");
+            Drag(window, orbit, new Vector(0, SceneViewportTests.HorizonDrag));
+            Assert.That(legend.IsEffectivelyVisible, Is.False);
+            Assert.That(reading.Text, Is.EqualTo("Поверните камеру, чтобы увидеть сетку."));
+            Assert.That(window.IlluminanceMap.SelectedCell, Is.EqualTo(cellAbove));
+            Drag(window, orbit, new Vector(0, -25));
+            Assert.That(legend.IsEffectivelyVisible, Is.True);
+            Assert.That(reading.Text, Is.EqualTo(expectedReading));
+            Assert.That(window.IlluminanceMap.SelectedCell, Is.EqualTo(cellAbove));
+            SceneViewportTests.ChooseCameraTool(window, "Выбор");
             ClickAt(window, orbit, orbit.Project(1.9, 2, 0.8));
             Assert.That(window.IlluminanceMap.SelectedCell, Is.Null);
             Assert.That(window.Title, Does.Not.EndWith("*"));
@@ -130,7 +142,9 @@ public class IlluminanceMapEditorTests
             Assert.That(Find<ComboBox>(window, "IlluminanceComponent").IsEnabled, Is.True);
 
             var orbit = MaterialSurfaceSelectionTests.ActiveView(window);
+            SceneViewportTests.ChooseCameraTool(window, "Орбита");
             Drag(window, orbit, 55);
+            SceneViewportTests.ChooseCameraTool(window, "Выбор");
             Assert.That(legend.IsEffectivelyVisible, Is.True);
             var sample = window.ResultGrid!.At(1.5, 0.5);
             ClickAt(window, orbit, orbit.Project(sample.X, sample.Y, sample.Z));
@@ -138,11 +152,17 @@ public class IlluminanceMapEditorTests
             Assert.That(cell, Is.EqualTo(new IlluminanceCell(1, 0, sample, window.Result![1, 0])));
             var selectedReading = reading.Text;
 
+            SceneViewportTests.ChooseCameraTool(window, "Панорама");
+            Drag(window, orbit, 20);
+            Assert.That(window.IlluminanceMap.SelectedCell, Is.EqualTo(cell));
+            SceneViewportTests.ChooseCameraTool(window, "Орбита");
             Drag(window, orbit, -55);
             Assert.That(legend.IsEffectivelyVisible, Is.False);
             Assert.That(reading.Text, Does.StartWith("Поверните камеру"));
             Assert.That(window.IlluminanceMap.SelectedCell, Is.EqualTo(cell));
+            SceneViewportTests.ChooseCameraTool(window, "Орбита");
             Drag(window, orbit, 55);
+            SceneViewportTests.ChooseCameraTool(window, "Выбор");
             Assert.That(reading.Text, Is.EqualTo(selectedReading));
 
             SetView(window, 0);
@@ -306,10 +326,13 @@ public class IlluminanceMapEditorTests
     private static void ClickAt(Window window, SceneView view, Point point) =>
         MaterialSurfaceSelectionTests.ClickAt(window, view, point);
 
-    private static void Drag(Window window, SceneView view, double distance)
+    private static void Drag(Window window, SceneView view, double distance) =>
+        Drag(window, view, new Vector(distance, 0));
+
+    private static void Drag(Window window, SceneView view, Vector delta)
     {
         var start = view.TranslatePoint(new Point(view.Bounds.Width / 2, view.Bounds.Height / 2), window)!.Value;
-        var end = start + new Vector(distance, 0);
+        var end = start + delta;
         window.MouseDown(start, MouseButton.Left);
         window.MouseMove(end, RawInputModifiers.LeftMouseButton);
         window.MouseUp(end, MouseButton.Left);

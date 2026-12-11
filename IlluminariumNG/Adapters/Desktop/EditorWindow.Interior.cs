@@ -30,7 +30,7 @@ internal sealed partial class EditorWindow
             var button = new Button { Content = label };
             button.Click += (_, _) =>
             {
-                _viewport.SelectedIndex = 0;
+                ShowPlanForInput();
                 _plan.BeginInterior(tool);
                 SelectInterior(null);
                 _status.Text = tool == InteriorTool.Opening

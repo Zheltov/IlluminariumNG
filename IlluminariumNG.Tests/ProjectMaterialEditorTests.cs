@@ -97,7 +97,7 @@ public class ProjectMaterialEditorTests
                 Assign("Стена 1 · Без материала", "Васильковая краска", new(4, 0, 2.4));
                 Assign("Стена 2 · Без материала", "Васильковая краска", new(8, 3, 2.4));
                 if (selectIn3D)
-                    Find<CheckBox>(window, "ShowMaterialCeiling").IsChecked = true;
+                    MaterialSurfaceSelectionTests.OrbitVertically(window, view, -150);
                 var ceiling = new ScenePoint(2, 2, scene.Room.Height);
                 Assign("Потолок · Без материала", "Белая матовая", ceiling);
                 Assert.That(surfaces.SelectedItem?.ToString(), Is.EqualTo("Потолок · Белая матовая"));

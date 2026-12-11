@@ -39,7 +39,7 @@ public class LuminaireManipulatorTests
                 var mode = window.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WorkMode");
                 mode.SelectedIndex = 1;
                 window.UpdateLayout();
-                var viewport = ((Grid)window.Content!).Children.OfType<TabControl>().Single();
+                var viewport = ((Grid)window.Content!).GetVisualDescendants().OfType<TabControl>().Single();
                 viewport.SelectedIndex = 1;
                 window.UpdateLayout();
                 var orbit = viewport.GetVisualDescendants().OfType<SceneView>().Single();
@@ -71,8 +71,32 @@ public class LuminaireManipulatorTests
                 Assert.That(double.Parse(heightField.Text!, CultureInfo.CurrentCulture), Is.EqualTo(window.Room.Height));
                 Assert.That(undo.IsEnabled, Is.False);
 
+                SceneViewportTests.ChooseCameraTool(window, "Орбита");
                 var cameraStart = orbit.TranslatePoint(new Point(20, 35), window)!.Value;
-                var cameraEnd = cameraStart + new Vector(130, 0);
+                var horizon = cameraStart + new Vector(0, SceneViewportTests.HorizonDrag);
+                window.MouseDown(cameraStart, MouseButton.Left);
+                window.MouseMove(horizon, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(horizon, MouseButton.Left);
+
+                SceneViewportTests.ChooseCameraTool(window, "Выбор");
+                var atHorizon = orbit.Marker(original);
+                var marker = orbit.TranslatePoint(atHorizon, window)!.Value;
+                var destination = marker + new Vector(30, 90);
+                window.MouseDown(marker, MouseButton.Left);
+                window.MouseMove(destination, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(destination, MouseButton.Left);
+                var displacement = window.Lights[0].Position - original.Position;
+                Assert.That(displacement.X * Math.Sin(-0.63) + displacement.Y * Math.Cos(-0.63),
+                    Is.EqualTo(0).Within(1e-5));
+                Assert.That(orbit.Marker(window.Lights[0]).X, Is.EqualTo(atHorizon.X + 30).Within(1));
+                Assert.That(orbit.Marker(window.Lights[0]).Y, Is.EqualTo(atHorizon.Y).Within(1));
+                undo.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.That(window.Lights[0], Is.SameAs(original));
+                window.Select(0);
+                window.UpdateLayout();
+
+                SceneViewportTests.ChooseCameraTool(window, "Орбита");
+                var cameraEnd = cameraStart + new Vector(130, 50);
                 var positionBeforeOrbit = orbit.Marker(original);
                 window.MouseDown(cameraStart, MouseButton.Left);
                 window.MouseMove(cameraEnd, RawInputModifiers.LeftMouseButton);
@@ -80,6 +104,12 @@ public class LuminaireManipulatorTests
                 Assert.That(orbit.Marker(original), Is.Not.EqualTo(positionBeforeOrbit));
                 Assert.That(window.Lights[0], Is.SameAs(original));
 
+                SceneViewportTests.ChooseCameraTool(window, "Панорама");
+                window.MouseDown(cameraStart, MouseButton.Left);
+                window.MouseMove(cameraStart + new Vector(18, 22), RawInputModifiers.LeftMouseButton);
+                window.MouseUp(cameraStart + new Vector(18, 22), MouseButton.Left);
+                window.MouseWheel(cameraStart, new Vector(0, 1), RawInputModifiers.None);
+                SceneViewportTests.ChooseCameraTool(window, "Выбор");
                 foreach (var handle in new[] { LuminaireHandle.Azimuth, LuminaireHandle.Tilt, LuminaireHandle.Roll })
                 {
                     start = Handle(handle);
@@ -190,7 +220,7 @@ public class LuminaireManipulatorTests
             {
                 var layout = (Grid)window.Content!;
                 var mode = window.GetVisualDescendants().OfType<ListBox>().Single(list => list.Name == "WorkMode");
-                var viewport = layout.Children.OfType<TabControl>().Single();
+                var viewport = layout.GetVisualDescendants().OfType<TabControl>().Single();
                 var menu = layout.Children.OfType<Menu>().Single();
                 var catalogItem = menu.Items.Cast<MenuItem>().Single(item => Equals(item.Header, "Каталог…"));
                 var calculate = window.GetVisualDescendants().OfType<Button>()
@@ -278,10 +308,13 @@ public class LuminaireManipulatorTests
                             .Any(box => box.Name == "LuminaireRoll" && box.IsEffectivelyVisible), Is.False);
                     }
 
-                    viewport.SelectedIndex = 1;
+                    viewport.SelectedIndex = index;
+                    window.UpdateLayout();
+                    SceneViewportTests.ChooseCameraTool(window, "Панорама");
                     dialog = await OpenCatalog(index == 0 ? add : catalogItem);
                     await InvokeCatalogCommand(dialog, "Разместить на плане");
                     Assert.That(viewport.SelectedIndex, Is.Zero);
+                    Assert.That(SceneViewportTests.CameraButton(window, "Выбор").IsChecked, Is.True);
                     Assert.That(mode.SelectedIndex, Is.EqualTo(1));
                     Assert.That(window.Lights, Has.Count.EqualTo(initialCount + index));
                     window.UpdateLayout();

@@ -52,6 +52,9 @@ internal sealed class MaterialsViewModel(EditorScene scene)
         return false;
     }
 
+    public bool TryImportAndAssign(Guid surface, CatalogMaterial material, out string? error) =>
+        scene.TryImportAndAssignMaterial(surface, material, out error);
+
     private (Guid Id, string Name, Guid? Material) Surface(Guid id, string name) =>
         (id, name, scene.Materials.AssignedTo(id));
 }

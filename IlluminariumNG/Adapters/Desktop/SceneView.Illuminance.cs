@@ -24,8 +24,9 @@ internal sealed partial class SceneView
     private bool _pendingMapClick;
     private double[,]? _pressedMap;
 
-    internal bool CanShowIlluminance(CalculationGrid grid) => !grid.IsVertical || orbitView &&
-        Math.Abs(Math.Cos(_angle) * grid.Across.X - Math.Sin(_angle) * grid.Across.Y) > 1e-6;
+    internal bool CanShowIlluminance(CalculationGrid grid) => grid.IsVertical
+        ? orbitView && Math.Abs(Math.Cos(_angle) * grid.Across.X - Math.Sin(_angle) * grid.Across.Y) > 1e-6
+        : !orbitView || Math.Abs(Math.Sin(_elevation)) > 1e-6;
 
     private Point ProjectCell(CalculationGrid grid, double column, double row)
     {

@@ -97,7 +97,7 @@ public class CalculationProgressTests
 
                 if (!duringPreparation)
                 {
-                    var viewport = ((Grid)window.Content!).Children.OfType<TabControl>().Single();
+                    var viewport = ((Grid)window.Content!).GetVisualDescendants().OfType<TabControl>().Single();
                     viewport.SelectedIndex = 1;
                     Assert.That(viewport.SelectedIndex, Is.EqualTo(1));
                 }

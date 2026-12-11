@@ -1,6 +1,7 @@
 using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using IlluminariumNG.Adapters.Desktop;
@@ -13,6 +14,204 @@ namespace IlluminariumNG.Tests;
 
 public class MaterialCatalogEditorTests
 {
+    [Test]
+    public async Task EmbeddedCatalogUsesCurrentSearchAfterDelayedLoad()
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessEditorApp));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await session.Dispatch(async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory();
+            using var store = new DelayedStore();
+            var window = new EditorWindow(new JsonProjectFile(),
+                new LuminaireCatalogViewModel(new SqliteLuminaireCatalog(Path.Combine(directory.FullName, "lights.db"))),
+                materialCatalog: new MaterialCatalogViewModel(store));
+            try
+            {
+                OpenMaterials(window);
+                await WaitUntil(() => store.Started.IsSet, timeout.Token);
+                var search = Find<TextBox>(window, "MaterialSamplesSearch");
+                search.Text = "краска";
+                search.Text = "бет";
+                store.Resume.Set();
+                var samples = Find<ListBox>(window, "MaterialSamples");
+                await WaitUntil(() => samples.Items.Count == 1, timeout.Token);
+                Assert.That(((CatalogMaterial)samples.Items[0]!).Name, Is.EqualTo("Бетон"));
+            }
+            finally
+            {
+                store.Resume.Set();
+                window.Hide();
+                directory.Delete(true);
+            }
+
+            return true;
+        }, timeout.Token);
+    }
+    [Test]
+    public async Task KeyboardAssignsAndRemovesCatalogMaterial()
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessEditorApp));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await session.Dispatch(async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory();
+            var store = new FailingStore { CanLoad = true, CanSave = true };
+            store.Add(new("Краска", new(0.2, 0.4, 0.6)));
+            var window = new EditorWindow(new JsonProjectFile(),
+                new LuminaireCatalogViewModel(new SqliteLuminaireCatalog(Path.Combine(directory.FullName, "lights.db"))),
+                materialCatalog: new MaterialCatalogViewModel(store));
+            static void Press(Window owner, Key key, PhysicalKey physical)
+            {
+                owner.KeyPress(key, RawInputModifiers.None, physical, null);
+                if (owner.IsVisible)
+                {
+                    owner.KeyRelease(key, RawInputModifiers.None, physical, null);
+                    owner.UpdateLayout();
+                }
+            }
+
+            try
+            {
+                OpenMaterials(window);
+                var surfaces = Find<ComboBox>(window, "MaterialSurfaces");
+                Assert.That(surfaces.Focus(), Is.True);
+                Press(window, Key.Down, PhysicalKey.ArrowDown);
+                Assert.That(surfaces.SelectedItem, Is.Not.Null);
+                var pick = Find<Button>(window, "OpenMaterialCatalog");
+                Assert.That(pick.Focus(), Is.True);
+                Assert.That(pick.IsKeyboardFocusWithin, Is.True);
+                Press(window, Key.Enter, PhysicalKey.Enter);
+                await WaitUntil(() => window.OwnedWindows.OfType<MaterialCatalogWindow>().Any(), timeout.Token);
+                var dialog = window.OwnedWindows.OfType<MaterialCatalogWindow>().Single();
+                await WaitUntil(() => dialog.IsVisible, timeout.Token);
+                dialog.UpdateLayout();
+                var entries = Find<ListBox>(dialog, "MaterialCatalogEntries");
+                Assert.That(entries.Focus(), Is.True);
+                Press(dialog, Key.Down, PhysicalKey.ArrowDown);
+                Assert.That(entries.SelectedItem, Is.Not.Null);
+                var choose = Find<Button>(dialog, "ImportCatalogMaterial");
+                Assert.That(choose.Focus(), Is.True);
+                Press(dialog, Key.Enter, PhysicalKey.Enter);
+                await WaitUntil(() => ((Control)window.Content!).IsEnabled, timeout.Token);
+                var assign = Find<Button>(window, "AssignMaterial");
+                Assert.That(assign.Focus(), Is.True);
+                Press(window, Key.Enter, PhysicalKey.Enter);
+                Assert.That(surfaces.SelectedItem!.ToString(), Does.Contain("Краска"));
+                var assignments = Find<ComboBox>(window, "MaterialAssignment");
+                Assert.That(assignments.Focus(), Is.True);
+                Press(window, Key.Up, PhysicalKey.ArrowUp);
+                Assert.That(assignments.SelectedItem!.ToString(), Is.EqualTo("Без материала"));
+                Assert.That(assign.Focus(), Is.True);
+                Press(window, Key.Enter, PhysicalKey.Enter);
+                Assert.That(surfaces.SelectedItem!.ToString(), Does.Contain("Без материала"));
+                var command = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+                window.KeyPress(Key.Z, command, PhysicalKey.Z, null);
+                window.KeyRelease(Key.Z, command, PhysicalKey.Z, null);
+                Assert.That(surfaces.SelectedItem!.ToString(), Does.Contain("Краска"));
+            }
+            finally
+            {
+                CloseDialogs(window);
+                window.Hide();
+                directory.Delete(true);
+            }
+
+            return true;
+        }, timeout.Token);
+    }
+    [Test]
+    public async Task EmbeddedCatalogReportsFailureAndReloadsOnReentry()
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessEditorApp));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await session.Dispatch(async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory();
+            var store = new FailingStore { CanSave = true };
+            store.Add(new("Краска", default));
+            var window = new EditorWindow(new JsonProjectFile(),
+                new LuminaireCatalogViewModel(new SqliteLuminaireCatalog(Path.Combine(directory.FullName, "lights.db"))),
+                materialCatalog: new MaterialCatalogViewModel(store));
+            try
+            {
+                OpenMaterials(window);
+                await WaitUntil(() => Find<TextBlock>(window, "MaterialCatalogError").Text == "Ошибка чтения каталога.", timeout.Token);
+                Find<ComboBox>(window, "MaterialSurfaces").SelectedIndex = 0;
+                Assert.That(Find<ComboBox>(window, "MaterialAssignment").IsEnabled, Is.True);
+                store.CanLoad = true;
+                var modes = Find<ListBox>(window, "WorkMode");
+                modes.SelectedItem = modes.Items.OfType<ListBoxItem>().Single(item => Equals(item.Tag, EditorWorkMode.Geometry));
+                modes.SelectedItem = modes.Items.OfType<ListBoxItem>().Single(item => Equals(item.Tag, EditorWorkMode.Materials));
+                await WaitUntil(() => Find<ListBox>(window, "MaterialSamples").Items.Count == 1, timeout.Token);
+                Assert.That(Find<TextBlock>(window, "MaterialCatalogError").Text, Is.Empty);
+            }
+            finally
+            {
+                CloseDialogs(window);
+                window.Hide();
+                directory.Delete(true);
+            }
+
+            return true;
+        }, timeout.Token);
+    }
+    [Test]
+    public async Task EmbeddedCatalogFiltersWithoutSurfaceAndReloadsAfterManager()
+    {
+        await using var session = HeadlessUnitTestSession.StartNew(typeof(HeadlessEditorApp));
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+        await session.Dispatch(async () =>
+        {
+            var directory = Directory.CreateTempSubdirectory();
+            var store = new FailingStore { CanLoad = true, CanSave = true };
+            var first = new CatalogMaterial("Краска", new(0.1, 0.2, 0.3));
+            var second = new CatalogMaterial("Краска", new(0.4, 0.5, 0.6));
+            store.Add(first);
+            store.Add(second);
+            store.Add(new("Бетон", default));
+            var window = new EditorWindow(new JsonProjectFile(),
+                new LuminaireCatalogViewModel(new SqliteLuminaireCatalog(Path.Combine(directory.FullName, "lights.db"))),
+                materialCatalog: new MaterialCatalogViewModel(store));
+            try
+            {
+                OpenMaterials(window);
+                var samples = Find<ListBox>(window, "MaterialSamples");
+                await WaitUntil(() => samples.Items.Count == 3, timeout.Token);
+                var search = Find<TextBox>(window, "MaterialSamplesSearch");
+                search.Text = "РАС";
+                await WaitUntil(() => samples.Items.Count == 2, timeout.Token);
+                Assert.That(samples.Items.Cast<CatalogMaterial>(), Is.EquivalentTo(new[] { first, second }));
+                window.UpdateLayout();
+                var text = samples.GetVisualDescendants().OfType<TextBlock>().Select(item => item.Text).ToArray();
+                Assert.That(text, Does.Contain(first.Name));
+                Assert.That(text, Does.Contain(MaterialCatalogWindow.FormatRgb(first.Reflectance)));
+                Assert.That(text, Does.Contain(MaterialCatalogWindow.FormatRgb(second.Reflectance)));
+                search.Text = "";
+                await WaitUntil(() => samples.Items.Count == 3, timeout.Token);
+                search.Text = "новая";
+                OpenCatalogManager(window);
+                await WaitUntil(() => window.OwnedWindows.OfType<MaterialCatalogWindow>().Any(), timeout.Token);
+                var manager = window.OwnedWindows.OfType<MaterialCatalogWindow>().Single();
+                Click(manager, "CreateCatalogMaterial");
+                var form = manager.OwnedWindows.Single();
+                FillMaterial(form, new("Новая краска", new(0.7, 0.8, 0.9)));
+                Click(form, "SaveMaterial");
+                await WaitUntil(() => !form.IsVisible, timeout.Token);
+                manager.Close();
+                await WaitUntil(() => samples.Items.Count == 1, timeout.Token);
+                Assert.That(((CatalogMaterial)samples.Items[0]!).Name, Is.EqualTo("Новая краска"));
+            }
+            finally
+            {
+                CloseDialogs(window);
+                window.Hide();
+                directory.Delete(true);
+            }
+
+            return true;
+        }, timeout.Token);
+    }
     [Test]
     public async Task CreatesInSeparateCatalogAndAssignsInAnotherProject()
     {
@@ -74,8 +273,8 @@ public class MaterialCatalogEditorTests
 
                 MaterialSurfaceSelectionTests.Viewport(target).SelectedIndex = 1;
                 target.UpdateLayout();
-                Find<CheckBox>(target, "ShowMaterialCeiling").IsChecked = true;
                 var orbit = MaterialSurfaceSelectionTests.ActiveView(target);
+                MaterialSurfaceSelectionTests.OrbitVertically(target, orbit, -150);
                 MaterialSurfaceSelectionTests.ClickAt(target, orbit, orbit.Project(2, 2, target.Room.Height));
                 var surfaces = Find<ComboBox>(target, "MaterialSurfaces");
                 Assert.That(surfaces.SelectedItem?.ToString(), Is.EqualTo("Потолок · Без материала"));
@@ -264,6 +463,26 @@ public class MaterialCatalogEditorTests
                 throw new IOException("Ошибка записи каталога.");
             _materials.Add(material);
             return true;
+        }
+    }
+
+    private sealed class DelayedStore : IMaterialCatalogStore, IDisposable
+    {
+        public ManualResetEventSlim Started { get; } = new();
+        public ManualResetEventSlim Resume { get; } = new();
+        public IReadOnlyList<CatalogMaterial> Load()
+        {
+            Started.Set();
+            if (!Resume.Wait(TimeSpan.FromSeconds(10)))
+                throw new TimeoutException();
+            return [new("Краска", default), new("Бетон", default)];
+        }
+
+        public bool Add(CatalogMaterial material) => false;
+        public void Dispose()
+        {
+            Started.Dispose();
+            Resume.Dispose();
         }
     }
 }

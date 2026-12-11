@@ -8,7 +8,7 @@ using Vector2 = System.Numerics.Vector2;
 
 namespace IlluminariumNG.Adapters.Desktop;
 
-internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : Control
+internal sealed partial class SceneView : Control
 {
     private static readonly IBrush Panel = Brush.Parse("#101925");
     private static readonly IBrush Floor = Brush.Parse("#1B2938");
@@ -18,12 +18,26 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
     private readonly Pen _edge = new(Brush.Parse("#567385"), 1);
     private readonly Pen _gridLine = new(Brush.Parse("#364B5B"), 1);
     private readonly Pen _stem = new(Brush.Parse("#8BAABB"), 1, DashStyle.Dash);
-    private double _angle = -0.63;
-    private double _zoom = 1;
     private IPointer? _pointer;
     private Point _last;
     private Vector2 _dragOffset;
     private bool _dragLight;
+
+    private readonly EditorWindow editor;
+    private readonly bool orbitView;
+
+    public SceneView(EditorWindow editor, bool orbitView)
+    {
+        this.editor = editor;
+        this.orbitView = orbitView;
+        if (orbitView)
+            InitializeMaterialDrag();
+        PointerTouchPadGestureMagnify += (_, e) =>
+        {
+            ZoomBy(1 + e.Delta.Y);
+            e.Handled = true;
+        };
+    }
 
     public override void Render(DrawingContext context)
     {
@@ -100,7 +114,15 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
     private IEnumerable<int> LightDrawOrder() =>
         Enumerable.Range(0, editor.Lights.Count)
             .OrderBy(index => index == editor.Selected)
-            .ThenBy(index => Depth(editor.Lights[index].Position.X, editor.Lights[index].Position.Y));
+            .ThenBy(index => LightDepth(editor.Lights[index]));
+
+    private double LightDepth(Luminaire light)
+    {
+        var depth = Depth(light.Position.X, light.Position.Y);
+        return orbitView
+            ? depth * Math.Cos(_elevation) + light.Placement.HeightIn(editor.Room) * Math.Sin(_elevation)
+            : depth;
+    }
 
     private static void Polygon(DrawingContext context, IBrush? fill, Pen? pen, params Point[] points) =>
         context.DrawGeometry(fill, pen, Shape(points));
@@ -119,30 +141,6 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         return geometry;
     }
 
-    private double Scale => Math.Max(1, Math.Min(
-        (Bounds.Width - 46) / (orbitView ? Math.Sqrt(editor.Room.Width * editor.Room.Width +
-            editor.Room.Depth * editor.Room.Depth) : editor.Room.Width),
-        (Bounds.Height - 46) / (orbitView ? 0.52 * Math.Sqrt(editor.Room.Width * editor.Room.Width +
-            editor.Room.Depth * editor.Room.Depth) + editor.Room.Height * 0.8 : editor.Room.Depth))) * _zoom;
-
-    private double MidX => editor.Room.MinX + editor.Room.Width / 2;
-    private double MidY => editor.Room.MinY + editor.Room.Depth / 2;
-
-    private Point Center => new(Bounds.Width / 2, Bounds.Height / 2 + (orbitView ? Scale * editor.Room.Height * 0.4 : 0));
-
-    private double Depth(double x, double y) =>
-        Math.Sin(_angle) * (x - MidX) + Math.Cos(_angle) * (y - MidY);
-
-    internal Point Project(double x, double y, double z = 0)
-    {
-        if (!orbitView)
-            return Center + new Vector(x - MidX, y - MidY) * Scale;
-
-        var across = Math.Cos(_angle) * (x - MidX) -
-            Math.Sin(_angle) * (y - MidY);
-        return Center + new Vector(across, Depth(x, y) * 0.52 - z * 0.8) * Scale;
-    }
-
     private Vector2 Unproject(Point point, double z)
     {
         var displacement = (point - Center) / Scale;
@@ -150,7 +148,10 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         var y = displacement.Y;
         if (orbitView)
         {
-            var depth = (y + z * 0.8) / 0.52;
+            // Near the horizon, several points along the same depth axis project to nearly the same pixel.
+            var depth = CanDragInDepth
+                ? (y + (z - editor.Room.Height / 2) * Math.Cos(_elevation)) / Math.Sin(_elevation)
+                : 0;
             x = Math.Cos(_angle) * displacement.X + Math.Sin(_angle) * depth;
             y = -Math.Sin(_angle) * displacement.X + Math.Cos(_angle) * depth;
         }
@@ -161,19 +162,26 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
     internal Point Marker(Luminaire light) =>
         Project(light.Position.X, light.Position.Y, light.Placement.HeightIn(editor.Room));
 
-    private void DrawLightDirection(DrawingContext context, Luminaire light, bool active)
+    private (Vector Tip, Vector Mark) LightDirectionOffsets(Luminaire light)
     {
         var rotation = new LuminaireRotation(light.Placement);
         var (x, y, z) = rotation.Axis;
         var (acrossX, acrossY, acrossZ) = rotation.Across;
         var height = light.Placement.HeightIn(editor.Room);
-        var length = 32 / Scale;
-        var tip = Project(light.Position.X + x * length, light.Position.Y + y * length, height + z * length);
-        var mark = Project(light.Position.X + (x + 0.4 * acrossX) * length,
-            light.Position.Y + (y + 0.4 * acrossY) * length, height + (z + 0.4 * acrossZ) * length);
+        var origin = CameraOffset(light.Position.X, light.Position.Y, height);
+        return (
+            (CameraOffset(light.Position.X + x, light.Position.Y + y, height + z) - origin) * 32,
+            (CameraOffset(light.Position.X + x + 0.4 * acrossX,
+                light.Position.Y + y + 0.4 * acrossY, height + z + 0.4 * acrossZ) - origin) * 32);
+    }
+
+    private void DrawLightDirection(DrawingContext context, Luminaire light, bool active)
+    {
+        var center = Marker(light);
+        var (tip, mark) = LightDirectionOffsets(light);
         var pen = new Pen(active ? Accent : White, active ? 2 : 1);
-        context.DrawLine(pen, Marker(light), tip);
-        context.DrawLine(pen, tip, mark);
+        context.DrawLine(pen, center, center + tip);
+        context.DrawLine(pen, center + tip, center + mark);
     }
 
     private CatalogModel? _placingModel;
@@ -201,6 +209,12 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
             return;
 
         var point = e.GetPosition(this);
+        if (editor.ActiveCameraTool != CameraTool.Select)
+        {
+            BeginCameraGesture(e, point);
+            return;
+        }
+
         if (!orbitView && HandleOutlinePress(e, point))
             return;
 
@@ -277,8 +291,14 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         var point = e.GetPosition(this);
         if (e.Pointer != _pointer)
         {
-            if (!orbitView && _pointer is null)
+            if (!orbitView && _pointer is null && editor.ActiveCameraTool == CameraTool.Select)
                 UpdateSnapPreview(point);
+            return;
+        }
+
+        if (_cameraGesture)
+        {
+            MoveCamera(point);
             return;
         }
 
@@ -305,11 +325,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
                 position = new Vector2((float)snapped.X, (float)snapped.Y);
             }
 
-            editor.MoveSelected(position, snapToGrid: orbitView);
-        }
-        else if (orbitView)
-        {
-            RotateCamera(point);
+            editor.MoveSelected(position, snapToGrid: orbitView && CanDragInDepth);
         }
 
         _last = point;
@@ -322,12 +338,17 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
             e.InitialPressMouseButton == MouseButton.Left)
         {
             var point = e.GetPosition(this);
+            if (_cameraGesture)
+            {
+                MoveCamera(point);
+                e.Pointer.Capture(null);
+                return;
+            }
+
             if (_pendingMaterialClick)
             {
                 if (IsSceneClick(point))
                     editor.SelectMaterialSurface(MaterialSurfaceAt(point));
-                else
-                    RotateCamera(point);
             }
             else if (_pendingMapClick)
             {
@@ -335,10 +356,6 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
                 {
                     if (ReferenceEquals(_pressedMap, editor.IlluminanceMap.Values))
                         editor.SelectIlluminanceCell(IlluminanceAt(point));
-                }
-                else if (orbitView)
-                {
-                    RotateCamera(point);
                 }
             }
 
@@ -359,6 +376,7 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         if (e.Pointer == _pointer)
         {
             _pointer = null;
+            _cameraGesture = false;
             _pendingMaterialClick = _pendingMapClick = false;
             _pressedMap = null;
             FinishPlacementDrag(apply: false);
@@ -373,33 +391,11 @@ internal sealed partial class SceneView(EditorWindow editor, bool orbitView) : C
         }
     }
 
-    private void RotateCamera(Point point)
-    {
-        _angle += (point.X - _last.X) * 0.013;
-        if (editor.ResultGrid?.IsVertical == true)
-            editor.RefreshMapDetails();
-        InvalidateVisual();
-    }
-
     public void StopInteraction() => _pointer?.Capture(null);
 
     protected override void OnPointerExited(PointerEventArgs e)
     {
         base.OnPointerExited(e);
         ClearSnapPreview();
-    }
-
-    protected override void OnPointerWheelChanged(PointerWheelEventArgs e)
-    {
-        base.OnPointerWheelChanged(e);
-        if (_placementDrag is not null)
-        {
-            e.Handled = true;
-            return;
-        }
-
-        _zoom = Math.Clamp(_zoom * Math.Pow(1.15, e.Delta.Y), 0.55, 2.5);
-        InvalidateVisual();
-        e.Handled = true;
     }
 }

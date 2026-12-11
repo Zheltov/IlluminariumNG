@@ -8,6 +8,41 @@ public class ReflectionEditorTests
 {
     private static readonly Photometry Constant = new([0, 180], [0], [[400, 400]]);
 
+    [Test]
+    public async Task ImportAndAssignDiscardsInFlightCalculation()
+    {
+        using var factory = new SceneFactory();
+        var editor = new EditorScene(new Room(4, 4), [new Luminaire(new(2, 2), Constant, new(2, 0, 0, 0))], factory);
+        Assert.That(editor.TryImportAndAssignMaterial(PhysicalSurfaces.Ceiling, new("Белый", new(0.6, 0.6, 0.6)), out _), Is.True);
+        editor.TrySetSurface(null, new("Стол", new(1.5, 1.5, 1), 1, 1, false, 0, 1), out _);
+        await editor.CalculateAsync(default);
+        var previous = editor.CalculationResult;
+        Assert.That(previous, Is.Not.Null);
+        var state = editor.StateId;
+        var materials = editor.Materials;
+        Assert.That(editor.TryImportAndAssignMaterial(Guid.NewGuid(), new("Белый", new(0.6, 0.6, 0.6)), out _), Is.False);
+        Assert.That(editor.TryImportAndAssignMaterial(PhysicalSurfaces.Ceiling, new("", default), out _), Is.False);
+        Assert.That(editor.TryImportAndAssignMaterial(PhysicalSurfaces.Ceiling, new("Белый", new(0.6, 0.6, 0.6)), out _), Is.True);
+        Assert.That(editor.StateId, Is.EqualTo(state));
+        Assert.That(editor.Materials, Is.SameAs(materials));
+        Assert.That(editor.CalculationResult, Is.SameAs(previous));
+        factory.Pause = true;
+        var pending = editor.CalculateAsync(default);
+        try
+        {
+            await factory.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.That(editor.TryImportAndAssignMaterial(PhysicalSurfaces.Ceiling, new("Чёрный", default), out _), Is.True);
+            Assert.That(editor.CalculationResult, Is.Null);
+        }
+        finally
+        {
+            factory.Resume.Set();
+        }
+
+        Assert.That(await pending, Is.Null);
+        Assert.That(editor.CalculationResult, Is.Null);
+    }
+
     [TestCase(false)]
     [TestCase(true)]
     public async Task EditorPublishesContributionsAndMasksExteriorCells(bool vertical)

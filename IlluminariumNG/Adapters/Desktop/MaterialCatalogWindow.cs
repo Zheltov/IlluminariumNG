@@ -25,6 +25,7 @@ internal sealed class MaterialCatalogWindow : Window
         var list = new ListBox
         {
             Name = "MaterialCatalogEntries",
+            Focusable = true,
             ItemTemplate = new FuncDataTemplate<CatalogMaterial>((entry, _) => new StackPanel
             {
                 Children =

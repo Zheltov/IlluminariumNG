@@ -7,6 +7,75 @@ namespace IlluminariumNG.Tests;
 public class ProjectMaterialTests
 {
     [Test]
+    public void ImportAndAssignRejectsInvalidInputsWithoutChangingScene()
+    {
+        var scene = new EditorScene(new Room(6, 4), []);
+        var sample = new CatalogMaterial("Краска", new(0.2, 0.4, 0.6));
+        var wall = scene.Room.WallIds[0];
+        Assert.That(scene.TryImportAndAssignMaterial(wall, sample, out _), Is.True);
+        var materials = scene.Materials;
+        var state = scene.StateId;
+        var saved = scene.SavedStateId;
+        var dirty = scene.IsDirty;
+        var canUndo = scene.CanUndo;
+        var result = scene.CalculationResult;
+        Assert.That(scene.TryImportAndAssignMaterial(Guid.NewGuid(), sample, out _), Is.False);
+        Assert.That(scene.TryImportAndAssignMaterial(wall, new("", sample.Reflectance), out _), Is.False);
+        Assert.That(scene.TryImportAndAssignMaterial(wall, new("Ошибка", new(double.NaN, 0, 0)), out _), Is.False);
+        Assert.That(scene.TryImportAndAssignMaterial(wall, sample, out _), Is.True);
+        Assert.That(scene.Materials, Is.SameAs(materials));
+        Assert.That(scene.StateId, Is.EqualTo(state));
+        Assert.That(scene.SavedStateId, Is.EqualTo(saved));
+        Assert.That(scene.IsDirty, Is.EqualTo(dirty));
+        Assert.That(scene.CanUndo, Is.EqualTo(canUndo));
+        Assert.That(scene.CalculationResult, Is.SameAs(result));
+        Assert.That(scene.TryUndo(), Is.True);
+        Assert.That(scene.Materials, Is.EqualTo(ProjectMaterials.Empty));
+        Assert.That(scene.CanUndo, Is.False);
+    }
+    [Test]
+    public void ImportAndAssignSharesDefinitionAndUndoRestoresBothWalls()
+    {
+        var scene = new EditorScene(new Room(6, 4), []);
+        var walls = scene.Room.WallIds;
+        Assert.That(scene.TrySetMaterial(null, "Краска", new(0, 0, 0), out _), Is.True);
+        var original = scene.Materials.Definitions.Single();
+        Assert.That(scene.TryAssignMaterial(walls[0], original.Id, out _), Is.True);
+        var sample = new CatalogMaterial("Краска", new(0.2, 0.4, 0.6));
+        var model = new MaterialsViewModel(scene);
+        Assert.That(model.TryImportAndAssign(walls[0], sample, out _), Is.True);
+        var imported = scene.Materials.AssignedTo(walls[0]);
+        Assert.That(imported, Is.Not.EqualTo(original.Id));
+        Assert.That(model.TryImportAndAssign(walls[1], sample, out _), Is.True);
+        Assert.That(scene.Materials.AssignedTo(walls[1]), Is.EqualTo(imported));
+        Assert.That(scene.Materials.Definitions, Has.Length.EqualTo(2));
+        var state = scene.StateId;
+        Assert.That(model.TryImportAndAssign(walls[1], sample, out _), Is.True);
+        Assert.That(scene.StateId, Is.EqualTo(state));
+        Assert.That(scene.TryUndo(), Is.True);
+        Assert.That(scene.Materials.AssignedTo(walls[1]), Is.Null);
+        Assert.That(scene.Materials.AssignedTo(walls[0]), Is.EqualTo(imported));
+        Assert.That(scene.TryUndo(), Is.True);
+        Assert.That(scene.Materials.AssignedTo(walls[0]), Is.EqualTo(original.Id));
+        Assert.That(scene.Materials.Definitions, Has.Length.EqualTo(1));
+    }
+
+    [Test]
+    public void ImportAndAssignPreservesSecondMatchingDefinition()
+    {
+        var scene = new EditorScene(new Room(6, 4), []);
+        var sample = new CatalogMaterial("Краска", new(0.2, 0.4, 0.6));
+        Assert.That(scene.TrySetMaterial(null, sample.Name, sample.Reflectance, out _), Is.True);
+        Assert.That(scene.TrySetMaterial(null, sample.Name, sample.Reflectance, out _), Is.True);
+        var second = scene.Materials.Definitions[1].Id;
+        var wall = scene.Room.WallIds[0];
+        Assert.That(scene.TryAssignMaterial(wall, second, out _), Is.True);
+        var state = scene.StateId;
+        Assert.That(scene.TryImportAndAssignMaterial(wall, sample, out _), Is.True);
+        Assert.That(scene.StateId, Is.EqualTo(state));
+        Assert.That(scene.Materials.AssignedTo(wall), Is.EqualTo(second));
+    }
+    [Test]
     public void SharedMaterialEditAndUndoPreserveAssignmentsAndSnapshots()
     {
         var scene = new EditorScene(new Room(6, 4), []);

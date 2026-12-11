@@ -74,7 +74,7 @@ internal sealed partial class EditorWindow
 
     internal void RefreshMapDetails()
     {
-        var view = _viewport.SelectedIndex == 1 ? _orbit : _plan;
+        var view = ActiveSceneView;
         _mapComponent.IsEnabled = IlluminanceMap.HasComponents;
         _mapComponent.SelectedIndex = (int)IlluminanceMap.Component;
         var maximum = IlluminanceMap.Maximum;
@@ -95,7 +95,7 @@ internal sealed partial class EditorWindow
 
         _mapReading.IsVisible = InspectsIlluminance && maximum.HasValue;
         _mapReading.Text = !hasMap
-            ? _viewport.SelectedIndex == 0 ? "Вертикальная сетка доступна в 3D." : "Поверните камеру, чтобы увидеть вертикальную сетку."
+            ? _viewport.SelectedIndex == 0 ? "Вертикальная сетка доступна в 3D." : "Поверните камеру, чтобы увидеть сетку."
             : IlluminanceMap.SelectedCell is { } cell
                 ? $"{cell.Lux:G6} лк · X {cell.Position.X:G6} м · Y {cell.Position.Y:G6} м · Z {cell.Position.Z:G6} м"
                 : "Щёлкните по ячейке, чтобы узнать освещённость.";

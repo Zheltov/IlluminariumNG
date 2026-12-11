@@ -71,6 +71,37 @@ internal sealed partial class EditorScene
         return true;
     }
 
+    public bool TryImportAndAssignMaterial(Guid surface, CatalogMaterial sample, out string? error)
+    {
+        if (!PhysicalSurfaces.Ids(Room, Elements).Contains(surface))
+        {
+            error = "Поверхность не найдена в проекте.";
+            return false;
+        }
+
+        var candidate = new SurfaceMaterial(Guid.NewGuid(), sample.Name?.Trim() ?? "", sample.Reflectance);
+        error = candidate.Validate();
+        if (error is not null)
+            return false;
+
+        bool Matches(SurfaceMaterial material)
+        {
+            return material.Name == candidate.Name && material.Reflectance == candidate.Reflectance;
+        }
+
+        var assigned = Materials.AssignedTo(surface);
+        if (Materials.Definitions.Any(material => material.Id == assigned && Matches(material)))
+            return true;
+
+        var existing = Materials.Definitions.FirstOrDefault(Matches);
+        var definition = existing ?? candidate;
+        var definitions = existing is null ? Materials.Definitions.Add(definition) : Materials.Definitions;
+        RecordEdit();
+        Materials = new ProjectMaterials(definitions, Materials.Assignments.SetItem(surface, definition.Id));
+        InvalidateResult();
+        return true;
+    }
+
     private void RemoveMaterialAssignment(Guid surface)
     {
         if (Materials.Assignments.ContainsKey(surface))
