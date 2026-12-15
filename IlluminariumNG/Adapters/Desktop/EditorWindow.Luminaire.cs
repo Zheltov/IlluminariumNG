@@ -3,7 +3,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using IlluminariumNG.Application;
 using IlluminariumNG.Domain;
+using Vector2 = System.Numerics.Vector2;
 
 namespace IlluminariumNG.Adapters.Desktop;
 
@@ -13,15 +15,25 @@ internal sealed partial class EditorWindow
     private readonly TextBlock _placementTitle = Label("", 15, Brushes.White, FontWeight.SemiBold);
     private bool _lightGestureActive;
     private readonly CheckBox _atCeiling = new() { Content = "У потолка" };
+    private readonly CheckBox _showPhotometry = new() { Name = "ShowPhotometry", Content = "Показать КСС" };
+    private readonly PhotometryWireframeCache _wireframes = new();
+    internal PhotometryWireframe? SelectedWireframe { get; private set; }
     private readonly TextBox _lightHeight = new() { Name = "LuminaireHeight" };
+    private readonly TextBox _lightX = new() { Name = "LuminaireX" };
+    private readonly TextBox _lightY = new() { Name = "LuminaireY" };
     private readonly TextBox _azimuth = new();
-    private readonly TextBox _tilt = new();
+    private readonly TextBox _tilt = new() { Name = "LuminaireTilt" };
     private readonly TextBox _roll = new() { Name = "LuminaireRoll" };
-    private (int Index, LuminairePlacement Placement, double Height)? _shownPlacement;
+    private (int Index, Vector2 Position, LuminairePlacement Placement, double Height)? _shownPlacement;
 
     private Border BuildPlacementPane()
     {
         _atCeiling.IsCheckedChanged += (_, _) => _lightHeight.IsEnabled = _atCeiling.IsChecked != true;
+        _showPhotometry.IsCheckedChanged += (_, _) =>
+        {
+            PrepareWireframe();
+            _orbit.InvalidateVisual();
+        };
         var apply = new Button { Content = "Применить" };
         apply.Click += (_, _) => ApplyPlacementFields();
 
@@ -33,7 +45,7 @@ internal sealed partial class EditorWindow
         };
         foreach (var (label, input) in new[]
         {
-            ("Высота, м", _lightHeight), ("Азимут, °", _azimuth), ("Наклон, °", _tilt), ("Крен, °", _roll)
+            ("X, м", _lightX), ("Y, м", _lightY), ("Высота, м", _lightHeight), ("Азимут, °", _azimuth), ("Наклон, °", _tilt), ("Крен, °", _roll)
         })
         {
             var row = fields.RowDefinitions.Count;
@@ -60,7 +72,7 @@ internal sealed partial class EditorWindow
             BorderThickness = new Thickness(1),
             Child = new ScrollViewer
             {
-                Content = new StackPanel { Spacing = 12, Children = { _placementTitle, _atCeiling, fields, apply } }
+                Content = new StackPanel { Spacing = 12, Children = { _placementTitle, _atCeiling, fields, apply, _showPhotometry } }
             }
         };
     }
@@ -92,14 +104,20 @@ internal sealed partial class EditorWindow
         if (Selected < 0)
             return;
 
-        if (!TryReadPlacement(_atCeiling.IsChecked == true, _lightHeight.Text, _azimuth.Text,
+        if (!float.TryParse(_lightX.Text, out var x) || !float.TryParse(_lightY.Text, out var y) ||
+            !TryReadPlacement(_atCeiling.IsChecked == true, _lightHeight.Text, _azimuth.Text,
                 _tilt.Text, _roll.Text, out var placement))
         {
-            _status.Text = "Введите числовые значения высоты и углов.";
+            _status.Text = "Введите числовые значения координат, высоты и углов.";
             return;
         }
 
-        ApplyLightPlacement(placement);
+        if (_scene.TrySetLightProperties(Selected, new Vector2(x, y), placement, out var error))
+            SceneChanged();
+        else if (error is not null)
+            _status.Text = error;
+        else
+            RefreshPlacementFields(force: true);
     }
 
     public void ApplyLightPlacement(LuminairePlacement placement)
@@ -115,8 +133,9 @@ internal sealed partial class EditorWindow
             RefreshPlacementFields(force: true);
     }
 
-    public void RefreshPlacementFields(LuminairePlacement? preview = null, bool force = false)
+    public void RefreshPlacementFields(LuminairePlacement? preview = null, bool force = false, Vector2? positionPreview = null)
     {
+        PrepareWireframe();
         if (!_lightGestureActive)
             _placementPane.IsVisible = EditsLuminaires && Selected >= 0;
 
@@ -127,7 +146,7 @@ internal sealed partial class EditorWindow
             {
                 _shownPlacement = null;
                 _atCeiling.IsChecked = false;
-                _lightHeight.Text = _azimuth.Text = _tilt.Text = _roll.Text = "";
+                _lightX.Text = _lightY.Text = _lightHeight.Text = _azimuth.Text = _tilt.Text = _roll.Text = "";
             }
 
             return;
@@ -135,11 +154,14 @@ internal sealed partial class EditorWindow
 
         var placement = preview ?? Lights[Selected].Placement;
         var height = placement.HeightIn(Room);
-        var shown = (Selected, placement, height);
+        var position = positionPreview ?? Lights[Selected].Position;
+        var shown = (Selected, position, placement, height);
         if (!force && _shownPlacement == shown)
             return;
 
         _shownPlacement = shown;
+        _lightX.Text = position.X.ToString(CultureInfo.CurrentCulture);
+        _lightY.Text = position.Y.ToString(CultureInfo.CurrentCulture);
         _atCeiling.IsChecked = placement.Height is null;
         _lightHeight.IsEnabled = placement.Height is not null;
         _lightHeight.Text = height.ToString(CultureInfo.CurrentCulture);
@@ -147,4 +169,8 @@ internal sealed partial class EditorWindow
         _tilt.Text = placement.Tilt.ToString(CultureInfo.CurrentCulture);
         _roll.Text = placement.Roll.ToString(CultureInfo.CurrentCulture);
     }
+
+    private void PrepareWireframe() => SelectedWireframe = _showPhotometry.IsChecked == true && EditsLuminaires && Selected >= 0
+        ? _wireframes.Get(Lights[Selected].Distribution)
+        : null;
 }

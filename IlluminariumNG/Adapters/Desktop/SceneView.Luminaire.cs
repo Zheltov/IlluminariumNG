@@ -3,6 +3,7 @@ using Avalonia;
 using Avalonia.Input;
 using Avalonia.Media;
 using IlluminariumNG.Domain;
+using Vector2 = System.Numerics.Vector2;
 
 namespace IlluminariumNG.Adapters.Desktop;
 
@@ -19,6 +20,8 @@ internal sealed partial class SceneView
     ];
     private (int Index, LuminaireHandle Handle, Point Start, LuminairePlacement Original, Vector Motion)? _placementDrag;
     private LuminairePlacement? _placementPreview;
+    private (int Index, Point Start, Vector2 Original, double Height)? _positionDrag;
+    private Vector2? _positionPreview;
     public LuminairePlacement? PlacementPreview => _placementDrag?.Index == editor.Selected ? _placementPreview : null;
 
     internal Point HandleCenter(Point origin, LuminaireHandle handle)
@@ -31,6 +34,19 @@ internal sealed partial class SceneView
 
     private void DrawPlacementHandles(DrawingContext context, Point origin)
     {
+        var xy = PositionHandleCenter(origin);
+        context.DrawLine(new Pen(Accent, 1), origin, xy);
+        context.DrawEllipse(Panel, new Pen(Accent, 1), xy, 12, 12);
+        context.DrawText(new FormattedText("XY", CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
+            Typeface.Default, 10, Accent), xy - new Vector(8, 6));
+        var light = editor.Lights[editor.Selected];
+        if (_placementPreview is { } preview)
+            light = light with { Placement = preview };
+        if (_positionPreview is { } position)
+            light = light with { Position = position };
+        var arc = TiltArc(light);
+        for (var i = 1; i < arc.Length; i++)
+            context.DrawLine(new Pen(Brush.Parse("#FFD482"), 2), arc[i - 1], arc[i]);
         foreach (var (handle, label, brush) in Handles)
         {
             var point = HandleCenter(origin, handle);
@@ -44,6 +60,24 @@ internal sealed partial class SceneView
         }
     }
 
+    internal static Point PositionHandleCenter(Point origin) => origin + new Vector(0, 28);
+
+    internal Point[] TiltArc(Luminaire light)
+    {
+        const int segments = 24;
+        var result = new Point[segments + 1];
+        var height = light.Placement.HeightIn(editor.Room);
+        for (var i = 0; i <= segments; i++)
+        {
+            var placement = light.Placement with { Tilt = light.Placement.Tilt * i / segments };
+            var (x, y, z) = new LuminaireRotation(placement).Axis;
+            var radius = 42 / Scale;
+            result[i] = Project(light.Position.X + x * radius, light.Position.Y + y * radius, height + z * radius);
+        }
+
+        return result;
+    }
+
     private bool BeginPlacementDrag(PointerPressedEventArgs e, Point point)
     {
         if (editor.Selected < 0)
@@ -52,6 +86,15 @@ internal sealed partial class SceneView
         var index = editor.Selected;
         var light = editor.Lights[index];
         var origin = Marker(light);
+        if (Point.Distance(point, PositionHandleCenter(origin)) <= 12)
+        {
+            _positionDrag = (index, point, light.Position, light.Placement.HeightIn(editor.Room));
+            _pointer = e.Pointer;
+            e.Pointer.Capture(this);
+            e.Handled = true;
+            return true;
+        }
+
         foreach (var (handle, _, _) in Handles)
         {
             if (((Vector)(point - HandleCenter(origin, handle))).Length > 12)
@@ -61,6 +104,16 @@ internal sealed partial class SceneView
             _pointer = e.Pointer;
             e.Pointer.Capture(this);
             InvalidateVisual();
+            e.Handled = true;
+            return true;
+        }
+
+        var arc = TiltArc(light);
+        if (arc.Any(p => Point.Distance(p, point) <= 8))
+        {
+            _placementDrag = (index, LuminaireHandle.Tilt, point, light.Placement, HandleMotion(light, LuminaireHandle.Tilt));
+            _pointer = e.Pointer;
+            e.Pointer.Capture(this);
             e.Handled = true;
             return true;
         }
@@ -137,6 +190,39 @@ internal sealed partial class SceneView
         InvalidateVisual();
     }
 
+    private void UpdatePositionDrag(Point point)
+    {
+        if (_positionDrag is not { } drag || !CanDragInDepth)
+            return;
+        if (Point.Distance(point, drag.Start) < 0.001)
+        {
+            _positionPreview = drag.Original;
+            editor.RefreshPlacementFields(positionPreview: drag.Original);
+            InvalidateVisual();
+            return;
+        }
+
+        var candidate = drag.Original + Unproject(point, drag.Height) - Unproject(drag.Start, drag.Height);
+        var snapped = SnapPoint(new RoomPoint(candidate.X, candidate.Y));
+        candidate = new Vector2((float)snapped.X, (float)snapped.Y);
+        _positionPreview = candidate;
+        editor.RefreshPlacementFields(positionPreview: candidate);
+        InvalidateVisual();
+    }
+
+    private void FinishPositionDrag(bool apply)
+    {
+        if (_positionDrag is not { } drag)
+            return;
+        var preview = _positionPreview;
+        _positionDrag = null;
+        _positionPreview = null;
+        if (apply && drag.Index == editor.Selected && preview is { } position)
+            editor.MoveSelected(position, snapToGrid: false);
+        editor.RefreshPlacementFields();
+        InvalidateVisual();
+    }
+
     private void FinishPlacementDrag(bool apply)
     {
         if (_placementDrag is not { } drag)
@@ -153,9 +239,10 @@ internal sealed partial class SceneView
 
     public bool CancelPlacementDrag()
     {
-        if (_placementDrag is null)
+        if (_placementDrag is null && _positionDrag is null)
             return false;
         FinishPlacementDrag(apply: false);
+        FinishPositionDrag(apply: false);
         StopInteraction();
         return true;
     }

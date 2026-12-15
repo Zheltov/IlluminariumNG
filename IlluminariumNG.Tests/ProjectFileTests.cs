@@ -30,6 +30,23 @@ public class ProjectFileTests
     }
 
     [Test]
+    public async Task LegacyProjectCanSaveTwoIndependentlyEditedInstances()
+    {
+        using var legacy = Json(Legacy);
+        var source = await new JsonProjectFile().ReadAsync(legacy);
+        var scene = new EditorScene(source.Room, source.Lights);
+        Assert.That(scene.TryAddLight(source.Lights[0].Distribution, new(4, 3)), Is.True);
+        Assert.That(scene.TrySetLightProperties(0, new(1.123f, 2.345f), new(2, 35, 45, 55), out _), Is.True);
+        Assert.That(scene.TrySetLightProperties(1, new(4.125f, 3.375f), new(null, 150, 90, 25), out _), Is.True);
+        using var saved = new MemoryStream();
+        await JsonProjectFile.WriteAsync(saved, scene.SnapshotProject());
+        saved.Position = 0;
+        var reopened = await new JsonProjectFile().ReadAsync(saved);
+        Assert.That(reopened.Lights.Select(light => light.Position), Is.EqualTo(scene.Lights.Select(light => light.Position)));
+        Assert.That(reopened.Lights.Select(light => light.Placement), Is.EqualTo(scene.Lights.Select(light => light.Placement)));
+    }
+
+    [Test]
     public async Task CurrentVersionRoundTripPreservesGeometryAndPhotometry()
     {
         using var legacy = Json(Legacy);

@@ -303,16 +303,27 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
 
     public bool TrySetLightPlacement(int index, LuminairePlacement placement, out string? error)
     {
+        return TrySetLightProperties(index, _lights[index].Position, placement, out error);
+    }
+
+    public bool TrySetLightProperties(int index, Vector2 position, LuminairePlacement placement, out string? error)
+    {
+        if (!float.IsFinite(position.X) || !float.IsFinite(position.Y) || !Room.Contains(position))
+        {
+            error = "Координаты светильника должны находиться внутри помещения или на его границе.";
+            return false;
+        }
+
         error = placement.Validate(Room.Height);
         if (error is not null)
             return false;
 
         placement = placement.Normalize();
-        if (_lights[index].Placement == placement)
+        if (_lights[index].Placement == placement && _lights[index].Position == position)
             return false;
 
         RecordEdit();
-        _lights[index] = _lights[index] with { Placement = placement };
+        _lights[index] = _lights[index] with { Position = position, Placement = placement };
         InvalidateResult();
         return true;
     }

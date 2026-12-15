@@ -93,14 +93,14 @@ internal sealed partial class SceneView : Control
     {
         foreach (var index in LightDrawOrder())
         {
-            var light = editor.Lights[index];
+            var light = DisplayedLight(index);
             var active = index == editor.Selected;
-            if (orbitView && active && _placementDrag?.Index == index && _placementPreview is { } preview)
-                light = light with { Placement = preview };
             var center = Marker(light);
             if (orbitView)
             {
                 context.DrawLine(_stem, center, Project(light.Position.X, light.Position.Y, 0));
+                if (active && editor.EditsLuminaires && editor.SelectedWireframe is { } wire)
+                    DrawPhotometry(context, light, wire);
                 DrawLightDirection(context, light, active);
             }
 
@@ -109,6 +109,30 @@ internal sealed partial class SceneView : Control
             if (orbitView && active)
                 DrawPlacementHandles(context, center);
         }
+    }
+
+    internal Luminaire DisplayedLight(int index)
+    {
+        var light = editor.Lights[index];
+        if (orbitView && index == editor.Selected && _placementDrag?.Index == index && _placementPreview is { } placement)
+            light = light with { Placement = placement };
+        if (orbitView && index == editor.Selected && _positionDrag?.Index == index && _positionPreview is { } position)
+            light = light with { Position = position };
+        return light;
+    }
+
+    private void DrawPhotometry(DrawingContext context, Luminaire light, PhotometryWireframe wire)
+    {
+        var points = PhotometryPoints(light, wire);
+        var pen = new Pen(Brush.Parse("#DDAF67"), 1);
+        foreach (var (a, b) in wire.Edges)
+            context.DrawLine(pen, points[a], points[b]);
+    }
+
+    internal Point[] PhotometryPoints(Luminaire light, PhotometryWireframe wire)
+    {
+        var origin = new ScenePoint(light.Position.X, light.Position.Y, light.Placement.HeightIn(editor.Room));
+        return [.. wire.Vertices.Select((_, i) => wire.WorldVertex(i, light.Placement, origin, 80 / Scale)).Select(p => Project(p.X, p.Y, p.Z))];
     }
 
     private IEnumerable<int> LightDrawOrder() =>
@@ -308,6 +332,12 @@ internal sealed partial class SceneView : Control
             return;
         }
 
+        if (_positionDrag is not null)
+        {
+            UpdatePositionDrag(point);
+            return;
+        }
+
         if (MoveOutlineVertex(point) || (_pendingMaterialClick || _pendingMapClick) && IsSceneClick(point))
             return;
         _pendingMaterialClick = _pendingMapClick = false;
@@ -365,6 +395,12 @@ internal sealed partial class SceneView : Control
                 FinishPlacementDrag(apply: true);
             }
 
+            if (_positionDrag is not null)
+            {
+                UpdatePositionDrag(point);
+                FinishPositionDrag(apply: true);
+            }
+
             CommitOutlineVertex();
             e.Pointer.Capture(null);
         }
@@ -380,6 +416,7 @@ internal sealed partial class SceneView : Control
             _pendingMaterialClick = _pendingMapClick = false;
             _pressedMap = null;
             FinishPlacementDrag(apply: false);
+            FinishPositionDrag(apply: false);
             if (_dragLight)
             {
                 _dragLight = false;

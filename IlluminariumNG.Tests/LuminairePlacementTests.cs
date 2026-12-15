@@ -11,6 +11,33 @@ public class LuminairePlacementTests
         [new(new(2, 2), Photometry.Sample), new(new(4, 4), Photometry.Sample)]);
 
     [Test]
+    public void PropertiesAreValidatedAndCommittedAtomically()
+    {
+        var scene = Scene();
+        var original = scene.Lights.ToArray();
+        var result = new double[1, 1];
+        scene.TryPublishResult(scene.Revision, result);
+        Assert.That(scene.TrySetLightProperties(0, new(3, 3), new(0, 0, 0, 0), out var error), Is.False);
+        Assert.That(error, Is.Not.Null);
+        Assert.That(scene.TrySetLightProperties(0, new(-1, 3), new(2, 20, 30, 40), out error), Is.False);
+        Assert.That(error, Is.Not.Null);
+        Assert.That(scene.TrySetLightProperties(0, new(float.NaN, 3), default, out _), Is.False);
+        Assert.That(scene.Lights, Is.EqualTo(original));
+        Assert.That(scene.CanUndo, Is.False);
+        Assert.That(scene.Result, Is.SameAs(result));
+        Assert.That(scene.TrySetLightProperties(0, original[0].Position, original[0].Placement, out error), Is.False);
+        Assert.That(error, Is.Null);
+        Assert.That(scene.TrySetLightProperties(0, new(0, 3.123f), new(2, 20, 30, 40), out _), Is.True);
+        Assert.That(scene.Lights[0].Position.X, Is.EqualTo(0));
+        Assert.That(scene.Lights[0].Position.Y, Is.EqualTo(3.123).Within(0.000001));
+        Assert.That(scene.Lights[1], Is.EqualTo(original[1]));
+        Assert.That(scene.Result, Is.Null);
+        Assert.That(scene.TryUndo(), Is.True);
+        Assert.That(scene.Lights, Is.EqualTo(original));
+        Assert.That(scene.CanUndo, Is.False);
+    }
+
+    [Test]
     public void EditsOneInstanceAndPreservesPlacementWhenMoving()
     {
         var scene = Scene();
