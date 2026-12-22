@@ -117,8 +117,8 @@ public class ProjectMaterialEditorTests
                 var restored = await projectFile.ReadAsync(stream);
                 var walls = restored.Materials.Definitions.Single(material => material.Name == "Васильковая краска").Id;
                 var ceilingMaterial = restored.Materials.Definitions.Single(material => material.Name == "Белая матовая").Id;
-                Assert.That(restored.Materials.AssignedTo(restored.Room.WallIds[0]), Is.EqualTo(walls));
-                Assert.That(restored.Materials.AssignedTo(restored.Room.WallIds[1]), Is.EqualTo(walls));
+                Assert.That(restored.Materials.AssignedTo(restored.Room!.WallIds[0]), Is.EqualTo(walls));
+                Assert.That(restored.Materials.AssignedTo(restored.Room!.WallIds[1]), Is.EqualTo(walls));
                 Assert.That(restored.Materials.AssignedTo(PhysicalSurfaces.Ceiling), Is.EqualTo(ceilingMaterial));
                 reopened.ShowProject(restored);
                 reopened.Show();

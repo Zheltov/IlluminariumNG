@@ -66,8 +66,8 @@ public class CalculationSurfaceProjectTests
         foreach (var surface in restored.Surfaces)
         {
             var grid = surface.CreateGrid();
-            var expected = Illuminance.Calculate(source.Room, source.Lights, grid, default);
-            Assert.That(Illuminance.Calculate(restored.Room, restored.Lights, grid, default), Is.EqualTo(expected));
+            var expected = Illuminance.Calculate(source.Room!, source.Lights, grid, default);
+            Assert.That(Illuminance.Calculate(restored.Room!, restored.Lights, grid, default), Is.EqualTo(expected));
         }
     }
 
@@ -83,8 +83,8 @@ public class CalculationSurfaceProjectTests
         Assert.That(restored.Surfaces, Is.Empty);
         Assert.That(restored.Materials, Is.SameAs(ProjectMaterials.Empty));
         Assert.That(restored.Lights[0].Placement, Is.EqualTo(source.Lights[0].Placement));
-        Assert.That(Illuminance.Calculate(restored.Room, restored.Lights, default),
-            Is.EqualTo(Illuminance.Calculate(source.Room, source.Lights, default)));
+        Assert.That(Illuminance.Calculate(restored.Room!, restored.Lights, default),
+            Is.EqualTo(Illuminance.Calculate(source.Room!, source.Lights, default)));
     }
 
     [Test]

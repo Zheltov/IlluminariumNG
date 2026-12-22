@@ -118,6 +118,13 @@ internal sealed partial class EditorWindow
 
     private void RefreshSurfaceFields()
     {
+        if (_scene.RoomOrNull is null)
+        {
+            _listedSurfaces = null;
+            _shownSurface = -2;
+            return;
+        }
+
         var surfaces = _scene.Surfaces;
         var selected = _scene.SelectedSurface;
         if (ReferenceEquals(_listedSurfaces, surfaces) && _shownSurface == selected)

@@ -21,8 +21,8 @@ public class ProjectFileTests
     {
         using var legacy = Json(Legacy);
         var project = await new JsonProjectFile().ReadAsync(legacy);
-        Assert.That(project.Room.Vertices, Is.EqualTo(new Room(8, 6).Vertices));
-        Assert.That(project.Room.Height, Is.EqualTo(2.8));
+        Assert.That(project.Room!.Vertices, Is.EqualTo(new Room(8, 6).Vertices));
+        Assert.That(project.Room!.Height, Is.EqualTo(2.8));
         AssertLamp(project.Lights.Single());
         Assert.That(project.Lights.Single().Placement, Is.EqualTo(default(LuminairePlacement)));
         Assert.That(project.Elements, Is.Empty);
@@ -34,7 +34,7 @@ public class ProjectFileTests
     {
         using var legacy = Json(Legacy);
         var source = await new JsonProjectFile().ReadAsync(legacy);
-        var scene = new EditorScene(source.Room, source.Lights);
+        var scene = new EditorScene(source.Room!, source.Lights);
         Assert.That(scene.TryAddLight(source.Lights[0].Distribution, new(4, 3)), Is.True);
         Assert.That(scene.TrySetLightProperties(0, new(1.123f, 2.345f), new(2, 35, 45, 55), out _), Is.True);
         Assert.That(scene.TrySetLightProperties(1, new(4.125f, 3.375f), new(null, 150, 90, 25), out _), Is.True);
@@ -62,8 +62,8 @@ public class ProjectFileTests
         await JsonProjectFile.WriteAsync(file, new LightingProject(new Room(points, 3.4), source.Lights) { Elements = elements });
         file.Position = 0;
         var project = await new JsonProjectFile().ReadAsync(file);
-        Assert.That(project.Room.Vertices, Is.EqualTo(points));
-        Assert.That(project.Room.Height, Is.EqualTo(3.4));
+        Assert.That(project.Room!.Vertices, Is.EqualTo(points));
+        Assert.That(project.Room!.Height, Is.EqualTo(3.4));
         Assert.That(project.Elements.OfType<WallOpening>(), Is.EqualTo(elements.OfType<WallOpening>()));
         Assert.That(project.Elements.OfType<BoxObstacle>(), Is.EqualTo(elements.OfType<BoxObstacle>()));
         var actual = project.Elements.OfType<Partition>().Single();
@@ -111,7 +111,7 @@ public class ProjectFileTests
             Assert.That(restoredLight.Distribution.Candela, Is.EqualTo(expectedLight.Distribution.Candela));
         }
 
-        var loadedScene = new EditorScene(restored.Room, restored.Lights);
+        var loadedScene = new EditorScene(restored.Room!, restored.Lights);
         var expected = (await scene.CalculateAsync(CancellationToken.None))!;
         var actual = (await loadedScene.CalculateAsync(CancellationToken.None))!;
         Assert.That(actual.GetLength(0), Is.EqualTo(expected.GetLength(0)));
@@ -197,7 +197,7 @@ public class ProjectFileTests
             {"formatVersion":2,"height":3,"vertices":[{"x":0,"y":0},{"x":4,"y":0},{"x":0,"y":3}],"lights":[]}
             """);
         var project = await new JsonProjectFile().ReadAsync(file);
-        Assert.That(project.Room.Area, Is.EqualTo(6));
+        Assert.That(project.Room!.Area, Is.EqualTo(6));
         Assert.That(project.Elements, Is.Empty);
     }
 

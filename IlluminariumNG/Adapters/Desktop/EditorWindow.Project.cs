@@ -55,7 +55,7 @@ internal sealed partial class EditorWindow
         }
     }
 
-    private async Task<bool> SaveProject(bool saveAs)
+    internal async Task<bool> SaveProject(bool saveAs)
     {
         var path = _projectPath;
         if (path is null || saveAs)
@@ -104,9 +104,13 @@ internal sealed partial class EditorWindow
             return;
 
         var path = LocalPath(files[0]);
-        LightingProject project;
-        await using (var stream = await files[0].OpenReadAsync())
-            project = await _projectFile.ReadAsync(stream);
+        await using var stream = await files[0].OpenReadAsync();
+        await OpenProjectStream(stream, path);
+    }
+
+    internal async Task OpenProjectStream(Stream stream, string path)
+    {
+        var project = await _projectFile.ReadAsync(stream);
 
         var previouslySaved = _scene.SavedStateId;
         if (!await ConfirmReplacement())
@@ -128,9 +132,10 @@ internal sealed partial class EditorWindow
     {
         CancelMaterialDrag();
         _orbit.StopInteraction();
-        _scene.Replace(project.Room, project.Lights, project.Elements, project.Surfaces, project.Materials);
+        _scene.Replace(project.Room, project.Lights, project.Elements, project.Surfaces, project.Materials, project.Underlay);
         SelectMaterialSurface(null);
-        _height.Text = Room.Height.ToString(CultureInfo.CurrentCulture);
+        _height.Text = (_scene.RoomOrNull?.Height ?? Domain.Room.MountHeight).ToString(CultureInfo.CurrentCulture);
+        RefreshUnderlayFields();
         _plan.CancelOutline();
         _plan.CancelInterior();
         _plan.CancelLightPlacement();

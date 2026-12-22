@@ -104,7 +104,7 @@ public class CalculationProgressTests
 
                 if (editScene)
                 {
-                    window.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsEffectivelyVisible).Text = "3";
+                    window.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "RoomHeight").Text = "3";
                     Click(window.GetVisualDescendants().OfType<Button>()
                         .Single(b => Equals(b.Content, "Задать высоту")));
                 }

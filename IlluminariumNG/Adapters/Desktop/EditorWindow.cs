@@ -32,9 +32,10 @@ internal sealed partial class EditorWindow : Window
     private readonly Button _remove = new() { Content = "Удалить" };
     private CancellationTokenSource? _pending;
     private string _resultStatus = WorkPlaneName;
-    private readonly TextBox _height = new() { Text = 2.8.ToString(CultureInfo.CurrentCulture), Width = 72 };
+    private readonly TextBox _height = new() { Name = "RoomHeight", Text = 2.8.ToString(CultureInfo.CurrentCulture), Width = 72 };
 
     private readonly EditorScene _scene;
+    private readonly List<Control> _roomDependentControls = [];
 
     private readonly CheckBox _snapGrid = new() { Content = "Сетка 0,25 м", IsChecked = true };
     private readonly CheckBox _snapGeometry = new() { Content = "Точки геометрии", IsChecked = true };
@@ -42,6 +43,7 @@ internal sealed partial class EditorWindow : Window
     public bool SnapGrid => _snapGrid.IsChecked == true;
     public bool SnapGeometry => _snapGeometry.IsChecked == true;
     public Room Room => _scene.Room;
+    internal Room? RoomOrNull => _scene.RoomOrNull;
     public IReadOnlyList<Luminaire> Lights => _scene.Lights;
     public int Selected { get; private set; } = -1;
     public double[,]? Result => _scene.Result;
@@ -52,10 +54,11 @@ internal sealed partial class EditorWindow : Window
     private readonly EditorWorkModeViewModel _workMode = new();
 
     internal bool EditsGeometry => _workMode.ActiveMode == EditorWorkMode.Geometry;
+    internal PlanUnderlay? Underlay => _scene.Underlay;
     internal bool EditsLuminaires => _workMode.ActiveMode == EditorWorkMode.Luminaires;
 
     public EditorWindow(IProjectFile projectFile, LuminaireCatalogViewModel catalog, IRayVisibilityFactory? visibilityFactory = null,
-        MaterialCatalogViewModel? materialCatalog = null)
+        MaterialCatalogViewModel? materialCatalog = null, IPlanUnderlayReader? underlayReader = null)
     {
         _scene = new EditorScene(new Room(8, 6),
         [
@@ -66,6 +69,7 @@ internal sealed partial class EditorWindow : Window
         _materials = new MaterialsViewModel(_scene);
         _materialCatalog = materialCatalog;
         _projectFile = projectFile;
+        _underlayReader = underlayReader;
         _catalog = catalog;
         UpdateProjectTitle();
         Width = 1200;
@@ -172,18 +176,22 @@ internal sealed partial class EditorWindow : Window
         };
         _snapGeometry.IsCheckedChanged += (_, _) => _plan.ClearSnapPreview();
 
+        var interiorToolbar = InteriorToolbar();
+        var luminaireTools = ToolGroup(Label("Расстановка", 14, Brushes.White, FontWeight.SemiBold),
+            new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { add, _remove } });
+        var calculationModeTools = BuildCalculationTools();
+        var materialTools = BuildMaterialTools();
+        _roomDependentControls.AddRange([edit, setHeight, interiorToolbar, luminaireTools, calculationModeTools, materialTools]);
         var modeTools = new Dictionary<EditorWorkMode, Control>
         {
             [EditorWorkMode.Geometry] = ToolGroup(
                 Label("Контур помещения", 14, Brushes.White, FontWeight.SemiBold),
                 outlineToolbar, roomHeight,
                 Label("Элементы помещения", 14, Brushes.White, FontWeight.SemiBold),
-                InteriorToolbar()),
-            [EditorWorkMode.Luminaires] = ToolGroup(
-                Label("Расстановка", 14, Brushes.White, FontWeight.SemiBold),
-                new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Children = { add, _remove } }),
-            [EditorWorkMode.Calculation] = BuildCalculationTools(),
-            [EditorWorkMode.Materials] = BuildMaterialTools()
+                interiorToolbar, UnderlayToolbar()),
+            [EditorWorkMode.Luminaires] = luminaireTools,
+            [EditorWorkMode.Calculation] = calculationModeTools,
+            [EditorWorkMode.Materials] = materialTools
         };
         _placementPane = BuildPlacementPane();
 
@@ -343,11 +351,16 @@ internal sealed partial class EditorWindow : Window
         _orbit.StopInteraction();
         var selectedLight = Selected >= 0 ? Lights[Selected] : null;
         var count = Lights.Count;
+        var origin = _plan.Project(0, 0);
+        var scale = _plan.PlanScale;
         if (!_scene.TryUndo())
             return;
 
+        _plan.PreservePlanView(origin, scale);
+
         _plan.CancelOutline();
-        _height.Text = Room.Height.ToString(CultureInfo.CurrentCulture);
+        _height.Text = (_scene.RoomOrNull?.Height ?? Room.MountHeight).ToString(CultureInfo.CurrentCulture);
+        RefreshUnderlayFields();
         RefreshInteriorSelection(null);
         if (selectedLight is null || Lights.Count != count ||
             Lights[Selected].Position != selectedLight.Position ||
@@ -382,6 +395,8 @@ internal sealed partial class EditorWindow : Window
         }
 
         var revision = _scene.Revision;
+        var origin = _plan.Project(0, 0);
+        var scale = _plan.PlanScale;
         if (!_scene.TryApplyOutline(vertices, height, out var error, change))
         {
             _status.Text = error;
@@ -389,7 +404,11 @@ internal sealed partial class EditorWindow : Window
         }
 
         if (revision != _scene.Revision)
+        {
+            _plan.PreservePlanView(origin, scale);
             SceneChanged();
+        }
+
         return true;
     }
 
@@ -471,6 +490,9 @@ internal sealed partial class EditorWindow : Window
 
     private void Refresh()
     {
+        foreach (var control in _roomDependentControls)
+            control.IsEnabled = _scene.RoomOrNull is not null;
+        _calculate.IsEnabled = _scene.RoomOrNull is not null && (_pending is null || !_pending.IsCancellationRequested);
         IlluminanceMap.Show(_scene.ResultGrid, _scene.CalculationResult);
         RefreshMapDetails();
         _status.Text = _resultStatus;

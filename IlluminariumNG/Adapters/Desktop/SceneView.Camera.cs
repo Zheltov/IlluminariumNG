@@ -27,7 +27,9 @@ internal sealed partial class SceneView
     {
         get
         {
-            var room = editor.Room;
+            var room = editor.RoomOrNull;
+            if (room is null)
+                return 50;
             var diagonal = double.Hypot(room.Width, room.Depth);
             return Math.Max(1, Math.Min(
                 (Bounds.Width - 46) / (orbitView ? diagonal : room.Width),
@@ -35,8 +37,8 @@ internal sealed partial class SceneView
         }
     }
 
-    private double MidX => editor.Room.MinX + editor.Room.Width / 2;
-    private double MidY => editor.Room.MinY + editor.Room.Depth / 2;
+    private double MidX => editor.RoomOrNull is { } room ? room.MinX + room.Width / 2 : 0;
+    private double MidY => editor.RoomOrNull is { } room ? room.MinY + room.Depth / 2 : 0;
     private Point Center => new Point(Bounds.Width / 2, Bounds.Height / 2) + _pan;
 
     private double Depth(double x, double y) =>
@@ -49,10 +51,19 @@ internal sealed partial class SceneView
 
         return new Vector(
             Math.Cos(_angle) * (x - MidX) - Math.Sin(_angle) * (y - MidY),
-            Depth(x, y) * Math.Sin(_elevation) - (z - editor.Room.Height / 2) * Math.Cos(_elevation));
+            Depth(x, y) * Math.Sin(_elevation) - (z - (editor.RoomOrNull?.Height ?? 0) / 2) * Math.Cos(_elevation));
     }
 
     internal Point Project(double x, double y, double z = 0) => Center + CameraOffset(x, y, z) * Scale;
+
+    internal double PlanScale => Scale;
+
+    internal void PreservePlanView(Point oldOrigin, double oldScale)
+    {
+        _fittedScale = oldScale / _zoom;
+        _pan += oldOrigin - Project(0, 0);
+        InvalidateVisual();
+    }
 
     private void BeginCameraGesture(PointerPressedEventArgs e, Point point)
     {
@@ -102,7 +113,10 @@ internal sealed partial class SceneView
         if (_pointer is not null || double.IsNaN(factor))
             return;
 
+        var oldZoom = _zoom;
         _zoom = Math.Clamp(_zoom * factor, 0.55, 2.5);
+        if (!orbitView)
+            _pan *= _zoom / oldZoom;
         InvalidateVisual();
     }
 
@@ -113,7 +127,11 @@ internal sealed partial class SceneView
             FitScene();
     }
 
-    public void FitScene()
+    public void FitScene() => Fit(false);
+
+    public void FitUnderlay() => Fit(true);
+
+    private void Fit(bool underlayOnly)
     {
         var available = Bounds.Size - new Size(2 * FitMargin, 2 * FitMargin);
         _fitPending = available.Width <= 0 || available.Height <= 0;
@@ -121,7 +139,9 @@ internal sealed partial class SceneView
             return;
 
         StopInteraction();
-        var anchors = FitAnchors().ToArray();
+        var anchors = (underlayOnly ? UnderlayAnchors() : FitAnchors()).ToArray();
+        if (anchors.Length == 0)
+            return;
         Rect Extents(double scale)
         {
             var bounds = AnchorBounds(anchors[0], scale);
@@ -173,7 +193,13 @@ internal sealed partial class SceneView
 
     private IEnumerable<FitAnchor> FitAnchors()
     {
-        foreach (var vertex in editor.Room.Vertices)
+        if (!orbitView)
+        {
+            foreach (var anchor in UnderlayAnchors())
+                yield return anchor;
+        }
+
+        foreach (var vertex in editor.RoomOrNull?.Vertices ?? [])
         {
             yield return new(CameraOffset(vertex.X, vertex.Y, 0), 1);
             if (orbitView)

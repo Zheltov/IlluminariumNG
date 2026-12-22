@@ -32,7 +32,7 @@ public sealed class App : Avalonia.Application
             var catalog = new SqliteLuminaireCatalog(Path.Combine(directory, "catalog.db"));
             var materialCatalog = new SqliteMaterialCatalog(Path.Combine(directory, "materials.db"));
             desktop.MainWindow = new EditorWindow(new JsonProjectFile(), new LuminaireCatalogViewModel(catalog),
-                new EmbreeVisibilityFactory(), new MaterialCatalogViewModel(materialCatalog));
+                new EmbreeVisibilityFactory(), new MaterialCatalogViewModel(materialCatalog), new DxfPlanUnderlayReader());
         }
 
         base.OnFrameworkInitializationCompleted();

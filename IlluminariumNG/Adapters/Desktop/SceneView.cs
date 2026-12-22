@@ -47,6 +47,18 @@ internal sealed partial class SceneView : Control
         if (Bounds.Width < 1 || Bounds.Height < 1)
             return;
 
+        if (editor.RoomOrNull is null)
+        {
+            if (!orbitView)
+            {
+                DrawUnderlay(context);
+                DrawOutlineEditor(context);
+                DrawSnapPreview(context);
+            }
+
+            return;
+        }
+
         if (orbitView)
         {
             DrawOrbit(context);
@@ -56,6 +68,7 @@ internal sealed partial class SceneView : Control
         var floor = RoomFace(0);
         context.DrawGeometry(Floor, _edge, floor);
         DrawFloorDetails(context, floor);
+        DrawUnderlay(context);
         DrawPlanInterior(context);
         if (editor.InspectsIlluminance)
             DrawIlluminance(context);
@@ -240,6 +253,9 @@ internal sealed partial class SceneView : Control
         }
 
         if (!orbitView && HandleOutlinePress(e, point))
+            return;
+
+        if (editor.RoomOrNull is null)
             return;
 
         if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)

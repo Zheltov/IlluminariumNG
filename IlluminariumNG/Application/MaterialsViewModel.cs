@@ -12,6 +12,8 @@ internal sealed class MaterialsViewModel(EditorScene scene)
 
     public IEnumerable<(Guid Id, string Name, Guid? Material)> Surfaces()
     {
+        if (scene.RoomOrNull is null)
+            yield break;
         yield return Surface(PhysicalSurfaces.Floor, "Пол");
         yield return Surface(PhysicalSurfaces.Ceiling, "Потолок");
         for (var index = 0; index < scene.Room.WallIds.Length; index++)

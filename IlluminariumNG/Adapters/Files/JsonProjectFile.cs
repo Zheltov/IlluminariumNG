@@ -8,7 +8,7 @@ namespace IlluminariumNG.Adapters.Files;
 
 internal sealed class JsonProjectFile : IProjectFile
 {
-    private const int Version = 9;
+    private const int Version = 11;
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web)
     {
         WriteIndented = true
@@ -17,7 +17,11 @@ internal sealed class JsonProjectFile : IProjectFile
     private sealed record LegacyProjectData(double Width, double Depth, LightData?[]? Lights);
     private sealed record ProjectData(int FormatVersion, double Height, VertexData?[]? Vertices, LightData?[]? Lights,
         ElementData?[]? Elements, SurfaceData?[]? Surfaces, Guid[]? WallIds,
-        MaterialData?[]? Materials, AssignmentData?[]? MaterialAssignments);
+        MaterialData?[]? Materials, AssignmentData?[]? MaterialAssignments, UnderlayData? Underlay = null);
+    private sealed record UnderlayData(double? OffsetX, double? OffsetY, double? Rotation, bool? Visible,
+        UnderlayPrimitiveData?[]? Primitives);
+    private sealed record UnderlayPrimitiveData(string? Type, VertexData? A, VertexData? B, VertexData? C,
+        double? StartAngle, double? SweepAngle);
     private sealed record MaterialData(Guid? Id, string? Name, double? R, double? G, double? B);
     private sealed record AssignmentData(Guid? SurfaceId, Guid? MaterialId);
     private sealed record SurfaceData(string? Name, double? X, double? Y, double? Z, double? Width,
@@ -55,11 +59,12 @@ internal sealed class JsonProjectFile : IProjectFile
             throw new FormatException("В файле отсутствует корректная версия формата проекта.");
         }
 
-        Room room;
+        Room? room;
         LightData?[]? lightData;
         InteriorElement[] elements = [];
         CalculationSurface[] surfaces = [];
         var materials = ProjectMaterials.Empty;
+        PlanUnderlay? underlay = null;
         switch (number)
         {
             case 1:
@@ -75,8 +80,26 @@ internal sealed class JsonProjectFile : IProjectFile
             case 5:
             case 6:
             case 7:
+            case 9:
+            case 10:
             case Version:
                 var data = root.Deserialize<ProjectData>(JsonOptions)!;
+                if (number == Version && data.Vertices is null)
+                {
+                    if (data.Height != 0 || data.Lights is not { Length: 0 } || data.Elements is not { Length: 0 } ||
+                        data.Surfaces is not { Length: 0 } || data.WallIds is not { Length: 0 } ||
+                        data.Materials is not { Length: 0 } || data.MaterialAssignments is not { Length: 0 })
+                    {
+                        throw new FormatException("Пустая сцена содержит объекты помещения.");
+                    }
+
+                    room = null;
+                    lightData = data.Lights;
+                    if (data.Underlay is { } emptyUnderlay)
+                        underlay = ReadUnderlay(emptyUnderlay);
+                    break;
+                }
+
                 if (data.Vertices is null || data.Vertices.Any(p => p?.X is null || p.Y is null))
                     throw new FormatException("Некорректные вершины помещения.");
                 try
@@ -105,13 +128,16 @@ internal sealed class JsonProjectFile : IProjectFile
                     surfaces = [.. data.Surfaces.Select(ReadSurface)];
                 }
 
-                if (number == Version)
+                if (number >= 9)
                 {
                     if (data.WallIds is not { } wallIds || wallIds.Length != room.Vertices.Count)
                         throw new FormatException("Некорректный список идентификаторов стен.");
                     room = room.WithWallIds([.. wallIds]);
                     materials = ReadMaterials(data, room, elements);
                 }
+
+                if (number >= 10 && data.Underlay is { } underlayData)
+                    underlay = ReadUnderlay(underlayData);
 
                 lightData = data.Lights;
                 break;
@@ -124,12 +150,13 @@ internal sealed class JsonProjectFile : IProjectFile
 
         var lights = new Luminaire[lightData.Length];
         for (var i = 0; i < lights.Length; i++)
-            lights[i] = ReadLight(room, lightData[i], i + 1, number);
+            lights[i] = ReadLight(room ?? throw new FormatException("Светильник без помещения."), lightData[i], i + 1, number);
         return new LightingProject(room, lights)
         {
             Elements = Array.AsReadOnly(elements),
             Surfaces = Array.AsReadOnly(surfaces),
-            Materials = materials
+            Materials = materials,
+            Underlay = underlay
         };
     }
 
@@ -189,7 +216,7 @@ internal sealed class JsonProjectFile : IProjectFile
         return new ProjectMaterials(materials.MoveToImmutable(), result.ToImmutable());
     }
 
-    private static Guid ReadSurfaceId(Guid? id, int version) => version < Version
+    private static Guid ReadSurfaceId(Guid? id, int version) => version < 9
         ? Guid.NewGuid()
         : id ?? throw new FormatException("В файле отсутствует идентификатор поверхности элемента.");
 
@@ -240,6 +267,55 @@ internal sealed class JsonProjectFile : IProjectFile
         _ => throw new ArgumentException("Неизвестный тип элемента помещения.", nameof(element))
     };
 
+    private static PlanUnderlay ReadUnderlay(UnderlayData data)
+    {
+        if (data is not
+            {
+                OffsetX: double x, OffsetY: double y, Rotation: double rotation, Visible: bool visible,
+                Primitives: { Length: > 0 and <= 1_000_000 } primitives
+            } ||
+            !double.IsFinite(x) || !double.IsFinite(y) || !double.IsFinite(rotation))
+        {
+            throw new FormatException("Некорректные параметры подложки.");
+        }
+
+        static RoomPoint Point(VertexData? point)
+        {
+            return point is { X: double px, Y: double py } &&
+            double.IsFinite(px) && double.IsFinite(py) ? new(px, py) :
+            throw new FormatException("Некорректные координаты подложки.");
+        }
+
+        var items = primitives.Select(item => item switch
+        {
+            { Type: "line" } => (UnderlayPrimitive)new UnderlayLine(Point(item.A), Point(item.B)),
+            { Type: "arc", StartAngle: double start, SweepAngle: double sweep } when
+                double.IsFinite(start) && double.IsFinite(sweep) && Math.Abs(sweep) <= 2 * Math.PI =>
+                new UnderlayArc(Point(item.A), Point(item.B), Point(item.C), start, sweep),
+            _ => throw new FormatException("Некорректный элемент подложки.")
+        });
+        return new([.. items], x, y, rotation, visible);
+    }
+
+    private static UnderlayData? WriteUnderlay(PlanUnderlay? underlay)
+    {
+        if (underlay is null)
+            return null;
+        static VertexData Point(RoomPoint point)
+        {
+            return new(point.X, point.Y);
+        }
+
+        var primitives = underlay.Primitives.Select(item => item switch
+        {
+            UnderlayLine line => new UnderlayPrimitiveData("line", Point(line.Start), Point(line.End), null, null, null),
+            UnderlayArc arc => new UnderlayPrimitiveData("arc", Point(arc.Center), Point(arc.AxisX), Point(arc.AxisY),
+                arc.StartAngle, arc.SweepAngle),
+            _ => throw new ArgumentException("Неизвестный элемент подложки.")
+        }).ToArray();
+        return new(underlay.OffsetX, underlay.OffsetY, underlay.Rotation, underlay.Visible, primitives);
+    }
+
     private static Luminaire ReadLight(Room room, LightData? data, int number, int version)
     {
         if (data?.X is not float x || data.Y is not float y ||
@@ -289,7 +365,7 @@ internal sealed class JsonProjectFile : IProjectFile
             light.Distribution.Vertical, light.Distribution.Horizontal, light.Distribution.Candela, light.Distribution.Type,
             new PlacementData(light.Placement.Height, light.Placement.Azimuth, light.Placement.Tilt,
                 light.Placement.Roll))).ToArray();
-        var vertices = project.Room.Vertices.Select(p => new VertexData(p.X, p.Y)).ToArray();
+        var vertices = project.Room?.Vertices.Select(p => new VertexData(p.X, p.Y)).ToArray();
         var surfaces = project.Surfaces.Select(surface => new SurfaceData(surface.Name, surface.Origin.X, surface.Origin.Y,
             surface.Origin.Z, surface.Width, surface.Length, surface.IsVertical, surface.Azimuth, surface.Step)).ToArray();
         var materials = project.Materials.Definitions.Select(material => new MaterialData(material.Id, material.Name,
@@ -297,9 +373,9 @@ internal sealed class JsonProjectFile : IProjectFile
         var assignments = project.Materials.Assignments.OrderBy(entry => entry.Key)
             .Select(entry => new AssignmentData(entry.Key, entry.Value)).ToArray();
         return JsonSerializer.SerializeAsync(stream,
-            new ProjectData(Version, project.Room.Height, vertices, lights,
+            new ProjectData(Version, project.Room?.Height ?? 0, vertices, lights,
                 [.. project.Elements.Select(WriteElement)], surfaces,
-                [.. project.Room.WallIds], materials, assignments), JsonOptions);
+                project.Room is { } room ? [.. room.WallIds] : [], materials, assignments, WriteUnderlay(project.Underlay)), JsonOptions);
     }
 
     public async Task SaveAsync(string path, LightingProject project)

@@ -52,7 +52,7 @@ public class EditorMenuTests
 
                 var setHeight = window.GetVisualDescendants().OfType<Button>()
                     .Single(button => Equals(button.Content, "Задать высоту"));
-                var input = window.GetVisualDescendants().OfType<TextBox>().Single(box => box.IsEffectivelyVisible);
+                var input = window.GetVisualDescendants().OfType<TextBox>().Single(box => box.Name == "RoomHeight");
                 var originalHeight = window.Room.Height;
                 input.Text = "3";
                 setHeight.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));

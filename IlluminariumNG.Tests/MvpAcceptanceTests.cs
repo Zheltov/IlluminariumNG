@@ -71,7 +71,7 @@ public class MvpAcceptanceTests
                 await using (var saved = File.OpenRead(projectPath))
                     restored = await projectFile.ReadAsync(saved);
 
-                Assert.That(restored.Room.Vertices, Is.EqualTo(Outline));
+                Assert.That(restored.Room!.Vertices, Is.EqualTo(Outline));
                 Assert.That(restored.Elements.OfType<Partition>().Single().Openings, Has.Length.EqualTo(1));
                 Guid[] materialSurfaces = [PhysicalSurfaces.Floor, PhysicalSurfaces.Ceiling];
                 Assert.That(restored.Materials.Assignments.Keys, Is.EquivalentTo(materialSurfaces));

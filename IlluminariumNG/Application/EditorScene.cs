@@ -10,13 +10,15 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
     private SceneState? _gestureStart;
     private long _nextStateId;
 
-    private sealed record SceneState(Room Room, Luminaire[] Lights, IReadOnlyList<InteriorElement> Elements,
-        IReadOnlyList<CalculationSurface> Surfaces, ProjectMaterials Materials, int SelectedSurface, long Id);
+    private sealed record SceneState(Room? Room, Luminaire[] Lights, IReadOnlyList<InteriorElement> Elements,
+        IReadOnlyList<CalculationSurface> Surfaces, ProjectMaterials Materials, PlanUnderlay? Underlay, int SelectedSurface, long Id);
 
-    public Room Room { get; private set; } = room;
+    public Room Room => RoomOrNull ?? throw new InvalidOperationException("Сначала постройте помещение.");
+    public Room? RoomOrNull { get; private set; } = room;
     public IReadOnlyList<Luminaire> Lights => _lights;
     public IReadOnlyList<InteriorElement> Elements { get; private set; } = [];
     public IReadOnlyList<CalculationSurface> Surfaces { get; private set; } = [];
+    public PlanUnderlay? Underlay { get; private set; }
     public int SelectedSurface { get; private set; } = -1;
     public ReflectionQuality SelectedReflectionQuality { get; private set; }
     public CalculationGrid? ResultGrid { get; private set; }
@@ -27,12 +29,15 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
     public long SavedStateId { get; private set; }
     public bool IsDirty => StateId != SavedStateId;
     public bool CanUndo => _undo.Count > 0;
+    internal Guid SceneVersion { get; private set; } = Guid.NewGuid();
+    internal bool HasActiveGesture => _gestureStart is not null;
 
-    public LightingProject SnapshotProject() => new(Room, [.. _lights])
+    public LightingProject SnapshotProject() => new(RoomOrNull, [.. _lights])
     {
         Elements = Elements,
         Surfaces = Surfaces,
-        Materials = Materials
+        Materials = Materials,
+        Underlay = Underlay
     };
 
     public async Task<bool> SaveAsync(IProjectFile file, string path)
@@ -85,8 +90,8 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
         _gestureStart = null;
         if (start.Id == StateId)
             return;
-        if (ReferenceEquals(Room, start.Room) && ReferenceEquals(Elements, start.Elements) &&
-            ReferenceEquals(Surfaces, start.Surfaces) && ReferenceEquals(Materials, start.Materials) &&
+        if (ReferenceEquals(RoomOrNull, start.Room) && ReferenceEquals(Elements, start.Elements) &&
+            ReferenceEquals(Surfaces, start.Surfaces) && ReferenceEquals(Materials, start.Materials) && Equals(Underlay, start.Underlay) &&
             _lights.SequenceEqual(start.Lights))
         {
             StateId = start.Id;
@@ -102,9 +107,10 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
         if (!_undo.TryPop(out var previous))
             return false;
 
-        Room = previous.Room;
+        RoomOrNull = previous.Room;
         Elements = previous.Elements;
         Materials = previous.Materials;
+        Underlay = previous.Underlay;
         if (!ReferenceEquals(Surfaces, previous.Surfaces))
         {
             Surfaces = previous.Surfaces;
@@ -114,17 +120,49 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
         _lights.Clear();
         _lights.AddRange(previous.Lights);
         StateId = previous.Id;
+        SceneVersion = Guid.NewGuid();
         InvalidateResult();
         return true;
     }
 
-    private SceneState Capture() => new(Room, [.. _lights], Elements, Surfaces, Materials, SelectedSurface, StateId);
+    private SceneState Capture() => new(RoomOrNull, [.. _lights], Elements, Surfaces, Materials, Underlay, SelectedSurface, StateId);
+
+    public void ImportUnderlay(PlanUnderlay underlay)
+    {
+        ArgumentNullException.ThrowIfNull(underlay);
+        EndGesture();
+        RecordEdit();
+        RoomOrNull = null;
+        _lights.Clear();
+        Elements = [];
+        Surfaces = [];
+        Materials = ProjectMaterials.Empty;
+        Underlay = underlay;
+        SelectedSurface = -1;
+        InvalidateResult();
+    }
+
+    public bool SetUnderlay(PlanUnderlay? underlay)
+    {
+        if (underlay is not null && (!double.IsFinite(underlay.OffsetX) || !double.IsFinite(underlay.OffsetY) ||
+            !double.IsFinite(underlay.Rotation)))
+        {
+            throw new ArgumentException("Положение подложки должно быть конечным.");
+        }
+
+        if (Equals(Underlay, underlay))
+            return false;
+        RecordEdit();
+        Underlay = underlay;
+        return true;
+    }
 
     private void RecordEdit()
     {
         if (_gestureStart is null)
             _undo.Push(Capture());
         StateId = ++_nextStateId;
+        SceneVersion = Guid.NewGuid();
     }
 
     public bool TryApplyOutline(IEnumerable<RoomPoint> vertices, double height, out string? error,
@@ -139,6 +177,15 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
         {
             error = exception.Message;
             return false;
+        }
+
+        if (RoomOrNull is null)
+        {
+            RecordEdit();
+            RoomOrNull = candidate;
+            InvalidateResult();
+            error = null;
+            return true;
         }
 
         if (_lights.Any(light => !candidate.Contains(light.Position)))
@@ -188,7 +235,7 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
 
             var (updatedRoom, updatedMaterials) = TransferWallMaterials(candidate, change);
             RecordEdit();
-            Room = updatedRoom;
+            RoomOrNull = updatedRoom;
             Materials = updatedMaterials;
             Elements = Array.AsReadOnly(elements);
             InvalidateResult();
@@ -308,13 +355,7 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
 
     public bool TrySetLightProperties(int index, Vector2 position, LuminairePlacement placement, out string? error)
     {
-        if (!float.IsFinite(position.X) || !float.IsFinite(position.Y) || !Room.Contains(position))
-        {
-            error = "Координаты светильника должны находиться внутри помещения или на его границе.";
-            return false;
-        }
-
-        error = placement.Validate(Room.Height);
+        error = ValidateLightProperties(Room, position, placement);
         if (error is not null)
             return false;
 
@@ -326,6 +367,21 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
         _lights[index] = _lights[index] with { Position = position, Placement = placement };
         InvalidateResult();
         return true;
+    }
+
+    internal static string? ValidateLightProperties(Room room, Vector2 position, LuminairePlacement placement)
+    {
+        if (!float.IsFinite(position.X) || !float.IsFinite(position.Y) || !room.Contains(position))
+            return "Координаты светильника должны находиться внутри помещения или на его границе.";
+        return placement.Validate(room.Height);
+    }
+
+    internal void ApplyLightBatch(IReadOnlyList<Luminaire> lights)
+    {
+        RecordEdit();
+        _lights.Clear();
+        _lights.AddRange(lights);
+        InvalidateResult();
     }
 
     public void RemoveLight(int index)
@@ -402,8 +458,8 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
         InvalidateResult();
     }
 
-    public void Replace(Room replacement, IEnumerable<Luminaire> lights, IEnumerable<InteriorElement>? elements = null,
-        IEnumerable<CalculationSurface>? surfaces = null, ProjectMaterials? materials = null)
+    public void Replace(Room? replacement, IEnumerable<Luminaire> lights, IEnumerable<InteriorElement>? elements = null,
+        IEnumerable<CalculationSurface>? surfaces = null, ProjectMaterials? materials = null, PlanUnderlay? underlay = null)
     {
         var snapshot = lights.ToArray();
         var elementSnapshot = elements?.ToArray() ?? [];
@@ -411,11 +467,13 @@ internal sealed partial class EditorScene(Room room, IEnumerable<Luminaire> ligh
         _undo.Clear();
         _gestureStart = null;
         StateId = ++_nextStateId;
+        SceneVersion = Guid.NewGuid();
         MarkSaved(StateId);
-        Room = replacement;
+        RoomOrNull = replacement;
         Elements = Array.AsReadOnly(elementSnapshot);
         Surfaces = Array.AsReadOnly(surfaceSnapshot);
         Materials = materials ?? ProjectMaterials.Empty;
+        Underlay = underlay;
         SelectedSurface = -1;
         _lights.Clear();
         _lights.AddRange(snapshot);

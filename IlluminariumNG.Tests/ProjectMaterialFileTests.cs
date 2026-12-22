@@ -21,7 +21,7 @@ public class ProjectMaterialFileTests
             await using var stream = File.OpenRead(path);
             var restored = await file.ReadAsync(stream);
 
-            Assert.That(restored.Room.WallIds, Is.EqualTo(scene.Room.WallIds));
+            Assert.That(restored.Room!.WallIds, Is.EqualTo(scene.Room.WallIds));
             Assert.That(((MaterialElement)restored.Elements[0]).SurfaceId,
                 Is.EqualTo(((MaterialElement)scene.Elements[0]).SurfaceId));
             Assert.That(restored.Surfaces, Is.EqualTo(scene.Surfaces));
@@ -29,11 +29,11 @@ public class ProjectMaterialFileTests
             Assert.That(restored.Materials.Assignments, Is.EqualTo(scene.Materials.Assignments));
 
             var reopened = new EditorScene(new Room(2, 2), []);
-            reopened.Replace(restored.Room, restored.Lights, restored.Elements, restored.Surfaces, restored.Materials);
+            reopened.Replace(restored.Room!, restored.Lights, restored.Elements, restored.Surfaces, restored.Materials);
             var shared = restored.Materials.Definitions[0].Id;
             Assert.That(reopened.TrySetMaterial(shared, "Обновлённая краска", new(1, 0.4, 0), out _), Is.True);
-            Assert.That(reopened.Materials.AssignedTo(restored.Room.WallIds[0]), Is.EqualTo(shared));
-            Assert.That(reopened.Materials.AssignedTo(restored.Room.WallIds[1]), Is.EqualTo(shared));
+            Assert.That(reopened.Materials.AssignedTo(restored.Room!.WallIds[0]), Is.EqualTo(shared));
+            Assert.That(reopened.Materials.AssignedTo(restored.Room!.WallIds[1]), Is.EqualTo(shared));
             Assert.That(reopened.Materials.Definitions[0].Reflectance, Is.EqualTo(new RgbReflectance(1, 0.4, 0)));
             Assert.That(reopened.Materials.AssignedTo(PhysicalSurfaces.Ceiling), Is.Not.EqualTo(shared));
         }
@@ -79,7 +79,7 @@ public class ProjectMaterialFileTests
         json["elements"]![0]!.AsObject().Remove("surfaceId");
         using var stream = ProjectFileTests.Json(json.ToJsonString());
         var restored = await new JsonProjectFile().ReadAsync(stream);
-        Assert.That(restored.Room.Vertices, Is.EqualTo(source.Room.Vertices));
+        Assert.That(restored.Room!.Vertices, Is.EqualTo(source.Room!.Vertices));
         Assert.That(restored.Elements.Single(), Is.TypeOf<BoxObstacle>());
         Assert.That(restored.Surfaces, Is.EqualTo(source.Surfaces));
         Assert.That(restored.Materials.Definitions, Is.Empty);

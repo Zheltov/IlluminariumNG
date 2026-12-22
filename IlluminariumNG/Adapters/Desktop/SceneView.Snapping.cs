@@ -14,10 +14,11 @@ internal sealed partial class SceneView
 
     private IEnumerable<RoomPoint> SnapCandidates()
     {
-        for (var index = 0; index < editor.Room.Vertices.Count; index++)
+        var vertices = editor.RoomOrNull?.Vertices ?? [];
+        for (var index = 0; index < vertices.Count; index++)
         {
             if (index != _vertex)
-                yield return editor.Room.Vertices[index];
+                yield return vertices[index];
         }
 
         foreach (var element in editor.InteriorElements)

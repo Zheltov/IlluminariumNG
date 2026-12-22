@@ -548,7 +548,7 @@ public class LuminaireManipulatorTests
                 var reopened = await adapter.ReadAsync(stream);
                 Assert.That(reopened.Lights.Select(light => light.Placement),
                     Is.EqualTo(project.Lights.Select(light => light.Placement)));
-                var reopenedMap = Illuminance.Calculate(reopened.Room, reopened.Lights, timeout.Token);
+                var reopenedMap = Illuminance.Calculate(reopened.Room!, reopened.Lights, timeout.Token);
                 for (var x = 0; x < Illuminance.Columns; x++)
                 {
                     for (var y = 0; y < Illuminance.Rows; y++)

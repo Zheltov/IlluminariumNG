@@ -38,6 +38,12 @@ internal sealed partial class EditorWindow
         if (model is null)
             return;
 
+        if (_scene.RoomOrNull is null)
+        {
+            _status.Text = "Сначала постройте помещение.";
+            return;
+        }
+
         _workMode.Select(EditorWorkMode.Luminaires);
         ShowPlanForInput();
         _plan.BeginLightPlacement(model);
